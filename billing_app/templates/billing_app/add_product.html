@@ -31,7 +31,7 @@
 
         {% if messages %}
             {% for message in messages %}
-                <div class="alert alert-{{ message.tags }} alert-dismissible fade show rounded-4 small py-2 shadow-sm border-0 mb-4" role="alert">
+                <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} alert-dismissible fade show rounded-4 small py-2 shadow-sm border-0 mb-4" role="alert">
                     {{ message }}
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
@@ -40,13 +40,13 @@
 
         <form method="POST">
             {% csrf_token %}
-            
+
             <!-- Product Name -->
             <div class="mb-3">
                 <label class="form-label fw-semibold text-secondary small">Product Name</label>
                 <div class="input-group">
                     <span class="input-group-text"><i class="fa-solid fa-tag"></i></span>
-                    <input type="text" name="name" class="form-control" placeholder="Enter product name" required>
+                    <input type="text" name="name" value="{{ form_data.name|default:'' }}" class="form-control" placeholder="Enter product name" required>
                 </div>
             </div>
 
@@ -55,7 +55,7 @@
                 <label class="form-label fw-semibold text-secondary small">Category</label>
                 <div class="input-group">
                     <span class="input-group-text"><i class="fa-solid fa-folder"></i></span>
-                    <input type="text" name="category" class="form-control" placeholder="e.g., Electronics, Grocery, etc.">
+                    <input type="text" name="category" value="{{ form_data.category|default:'' }}" class="form-control" placeholder="e.g., Electronics, Grocery, etc.">
                 </div>
             </div>
 
@@ -65,7 +65,7 @@
                     <label class="form-label fw-semibold text-secondary small">Price (₹)</label>
                     <div class="input-group">
                         <span class="input-group-text fw-bold">₹</span>
-                        <input type="number" step="0.01" min="0.01" name="price" class="form-control fw-semibold" placeholder="0.00" required>
+                        <input type="number" step="0.01" min="0.01" name="price" value="{{ form_data.price|default:'' }}" class="form-control fw-semibold" placeholder="0.00" required>
                     </div>
                 </div>
 
@@ -74,7 +74,7 @@
                     <label class="form-label fw-semibold text-secondary small">Stock Quantity</label>
                     <div class="input-group">
                         <span class="input-group-text"><i class="fa-solid fa-layer-group"></i></span>
-                        <input type="number" min="0" name="stock" class="form-control" placeholder="0" required>
+                        <input type="number" min="0" name="stock" value="{{ form_data.stock|default:'' }}" class="form-control" placeholder="0" required>
                     </div>
                 </div>
             </div>
@@ -84,7 +84,7 @@
                 <label class="form-label fw-semibold text-secondary small">GST Rate (%)</label>
                 <div class="input-group">
                     <span class="input-group-text"><i class="fa-solid fa-percent"></i></span>
-                    <input type="number" step="0.01" min="0" name="gst_rate" class="form-control" placeholder="0.00" value="0.00">
+                    <input type="number" step="0.01" min="0" max="100" name="gst_rate" value="{{ form_data.gst_rate|default:'0.00' }}" class="form-control" placeholder="0.00">
                 </div>
             </div>
 
@@ -93,9 +93,12 @@
             </button>
         </form>
 
-        <div class="text-center">
-            <a href="{% url 'dashboard' %}" class="text-decoration-none text-muted small fw-medium">
-                <i class="fa-solid fa-arrow-left me-1"></i> Back to Dashboard
+        <div class="d-flex justify-content-between align-items-center small">
+            <a href="{% url 'dashboard' %}" class="text-decoration-none text-muted fw-medium">
+                <i class="fa-solid fa-arrow-left me-1"></i> Dashboard
+            </a>
+            <a href="{% url 'product_list' %}" class="text-decoration-none text-primary fw-medium">
+                View Inventory <i class="fa-solid fa-arrow-right ms-1"></i>
             </a>
         </div>
     </div>

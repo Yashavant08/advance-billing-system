@@ -33,26 +33,67 @@
         {% csrf_token %}
         <div class="mb-3">
             <label for="id_name" class="form-label fw-semibold small">Product Name *</label>
-            <input type="text" id="id_name" name="name" value="{{ form_data.name|default:product.name|default:'' }}" class="form-control" required>
+            <input
+                type="text"
+                id="id_name"
+                name="name"
+                value="{% if form_data.name %}{{ form_data.name }}{% elif product %}{{ product.name }}{% endif %}"
+                class="form-control"
+                required
+            >
         </div>
 
         <div class="mb-3">
             <label for="id_category" class="form-label fw-semibold small">Category</label>
-            <input type="text" id="id_category" name="category" value="{{ form_data.category|default:product.category|default:'' }}" class="form-control" placeholder="e.g. Grocery, Electronics">
+            <input
+                type="text"
+                id="id_category"
+                name="category"
+                value="{% if form_data.category %}{{ form_data.category }}{% elif product %}{{ product.category }}{% endif %}"
+                class="form-control"
+                placeholder="e.g. Grocery, Electronics"
+            >
         </div>
 
         <div class="row g-3 mb-4">
             <div class="col-md-4">
                 <label for="id_price" class="form-label fw-semibold small">Price (₹) *</label>
-                <input type="number" step="0.01" min="0" id="id_price" name="price" value="{{ form_data.price|default:product.price|default:'' }}" class="form-control" required>
+                <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    id="id_price"
+                    name="price"
+                    value="{% if form_data.price %}{{ form_data.price }}{% elif product %}{{ product.price }}{% endif %}"
+                    class="form-control"
+                    required
+                >
             </div>
             <div class="col-md-4">
                 <label for="id_stock" class="form-label fw-semibold small">Stock *</label>
-                <input type="number" step="1" min="0" id="id_stock" name="stock" value="{{ form_data.stock|default:product.stock|default:'' }}" class="form-control" required>
+                <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    id="id_stock"
+                    name="stock"
+                    value="{% if form_data.stock %}{{ form_data.stock }}{% elif product %}{{ product.stock }}{% endif %}"
+                    class="form-control"
+                    required
+                >
             </div>
             <div class="col-md-4">
                 <label for="id_gst_rate" class="form-label fw-semibold small">GST Rate (%)</label>
-                <input type="number" step="0.01" min="0" max="100" id="id_gst_rate" name="gst_rate" value="{{ form_data.gst_rate|default:product.gst_rate|default:'0.00' }}" class="form-control">
+                <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    id="id_gst_rate"
+                    name="gst_rate"
+                    value="{% if form_data.gst_rate %}{{ form_data.gst_rate }}{% elif product %}{{ product.gst_rate }}{% else %}0.00{% endif %}"
+                    class="form-control"
+                >
             </div>
         </div>
 

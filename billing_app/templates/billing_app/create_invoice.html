@@ -156,7 +156,7 @@
     <div class="invoice-card">
         <div class="text-center mb-4">
             <h1 class="page-title mb-1">Create Invoice &amp; Bill</h1>
-            <p class="text-muted mb-0">Add customer details and select products with quantities</p>
+            <p class="text-muted mb-0">Select a registered customer or add details, then pick products</p>
         </div>
 
         {% if messages %}
@@ -172,6 +172,25 @@
             <div class="section-heading mb-3">
                 <i class="fa-solid fa-address-card text-success"></i>
                 <span>Customer Details</span>
+            </div>
+
+            <div class="mb-3">
+                <label for="id_registered_customer" class="form-label">Registered Customer (Quick Fill)</label>
+                <select name="customer_id" id="id_registered_customer" class="form-select">
+                    <option value="" data-name="" data-phone="" data-address="">
+                        -- Select Registered Customer (or enter new customer below) --
+                    </option>
+                    {% for c in customers %}
+                        <option
+                            value="{{ c.id }}"
+                            data-name="{{ c.name }}"
+                            data-phone="{{ c.phone|default:'' }}"
+                            data-address="{{ c.address|default:'' }}"
+                        >
+                            {{ c.name }}{% if c.phone %} - {{ c.phone }}{% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
             </div>
 
             <div class="row g-3 mb-3">
@@ -243,12 +262,11 @@
                                 {% endfor %}
                             </select>
                         </div>
-                        <div class="col-md-2 col-6">
+                        <div class="col-md-3 col-6">
                             <label class="form-label">Quantity</label>
                             <input type="number" name="quantity[]" class="form-control item-qty" min="1" value="1" required>
                         </div>
-                        
-                        <div class="col-md-2 col-12 d-flex align-items-center justify-content-between gap-2">
+                        <div class="col-md-3 col-6 d-flex align-items-center justify-content-between gap-2">
                             <div>
                                 <div class="small text-muted">Line Total</div>
                                 <div class="fw-bold fs-6 text-dark">₹<span class="item-total-text">0.00</span></div>
@@ -296,8 +314,25 @@
 
 <script>
 (function () {
+    const customerSelect = document.getElementById('id_registered_customer');
+    const nameInput = document.getElementById('id_customer_name');
+    const phoneInput = document.getElementById('id_customer_phone');
+    const addressInput = document.getElementById('id_customer_address');
+
     const itemsContainer = document.getElementById('itemsContainer');
     const addRowBtn = document.getElementById('addRowBtn');
+
+    if (customerSelect) {
+        customerSelect.addEventListener('change', function () {
+            const opt = this.options[this.selectedIndex];
+            if (!opt || !opt.value) {
+                return;
+            }
+            nameInput.value = opt.dataset.name || '';
+            phoneInput.value = opt.dataset.phone || '';
+            addressInput.value = opt.dataset.address || '';
+        });
+    }
 
     function toNum(val, fallback = 0) {
         const parsed = parseFloat(val);
@@ -310,19 +345,15 @@
         const unitPrice = toNum(selectedOption ? selectedOption.dataset.price : 0, 0);
         const gstRate = toNum(selectedOption ? selectedOption.dataset.gst : 0, 0);
         const qty = Math.max(1, parseInt(row.querySelector('.item-qty').value, 10) || 1);
-        const rawDiscount = Math.max(0, toNum(row.querySelector('.item-discount').value, 0));
 
         const lineSubtotal = unitPrice * qty;
-        const appliedDiscount = Math.min(rawDiscount, lineSubtotal);
-        const taxableAmount = Math.max(0, lineSubtotal - appliedDiscount);
-        const gstAmount = (taxableAmount * gstRate) / 100;
-        const lineTotal = taxableAmount + gstAmount;
+        const gstAmount = (lineSubtotal * gstRate) / 100;
+        const lineTotal = lineSubtotal + gstAmount;
 
         row.querySelector('.item-total-text').textContent = lineTotal.toFixed(2);
 
         return {
             subtotal: lineSubtotal,
-            discount: appliedDiscount,
             gst: gstAmount,
             total: lineTotal
         };
@@ -348,14 +379,12 @@
     function resetRow(row) {
         row.querySelector('.item-product').value = '';
         row.querySelector('.item-qty').value = '1';
-        row.querySelector('.item-discount').value = '0.00';
         row.querySelector('.item-total-text').textContent = '0.00';
     }
 
     function attachRowEvents(row) {
         row.querySelector('.item-product').addEventListener('change', recalculateAll);
         row.querySelector('.item-qty').addEventListener('input', recalculateAll);
-        row.querySelector('.item-discount').addEventListener('input', recalculateAll);
 
         row.querySelector('.remove-row-btn').addEventListener('click', function () {
             const rows = itemsContainer.querySelectorAll('.item-row');

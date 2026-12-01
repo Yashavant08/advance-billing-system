@@ -317,11 +317,10 @@ def _parse_product_inputs(request):
         'gst_rate': gst_rate,
     }, errors
 
-
 @login_required(login_url='login')
 def product_list_view(request):
     query = request.GET.get('q', '').strip()
-    products_qs = Product.objects.filter(distributor=request.user).order_by('-created_at', '-id')
+    products_qs = Product.objects.filter(distributor=request.user).order_by('-id')
 
     if query:
         products_qs = products_qs.filter(
@@ -342,7 +341,6 @@ def product_list_view(request):
         },
     )
 
-
 @login_required(login_url='login')
 def add_product_view(request):
     form_data = {'name': '', 'category': '', 'price': '', 'stock': '', 'gst_rate': '0.00'}
@@ -361,7 +359,7 @@ def add_product_view(request):
             for err in errors:
                 messages.error(request, err)
         else:
-            Product.objects.create(
+            created = Product.objects.create(
                 distributor=request.user,
                 name=parsed['name'],
                 category=parsed['category'],
@@ -369,15 +367,63 @@ def add_product_view(request):
                 stock=parsed['stock'],
                 gst_rate=parsed['gst_rate'],
             )
+            print(
+                "SAVED/FETCHED USER:",
+                request.user.id,
+                request.user.username,
+                "CREATED_ID:",
+                created.id,
+                "ALL PRODUCTS:",
+                list(Product.objects.values_list("id", "name", "distributor_id")),
+            )
             messages.success(request, f"Product '{parsed['name']}' added successfully.")
             return redirect('product_list')
 
     return render(
         request,
         'billing_app/product_form.html',
-        {'form_data': form_data, 'mode': 'add'},
+        {'form_data': form_data, 'product': None, 'mode': 'add'},
     )
 
+
+@login_required(login_url='login')
+def product_list_view(request):
+    query = request.GET.get('q', '').strip()
+    products_qs = Product.objects.filter(distributor=request.user).order_by('-created_at', '-id')
+
+    if query:
+        products_qs = products_qs.filter(
+            Q(name__icontains=query) | Q(category__icontains=query)
+        )
+
+    paginator = Paginator(products_qs, 8)
+    page_number = request.GET.get('page')
+    page_obj = paginator.get_page(page_number)
+
+    print(
+        "SAVED/FETCHED USER:",
+        request.user.id,
+        request.user.username,
+        "FILTERED_COUNT:",
+        products_qs.count(),
+        "ALL PRODUCTS:",
+        list(Product.objects.values_list("id", "name", "distributor_id")),
+    )
+
+    return render(
+        request,
+        'billing_app/product_list.html',
+        {
+            'page_obj': page_obj,
+            'products': page_obj.object_list,
+            'query': query,
+        },
+    )
+
+
+@login_required(login_url='login')
+def product_create_view(request):
+    return add_product_view(request)
 
 @login_required(login_url='login')
 def update_product(request, pk):
@@ -657,122 +703,118 @@ from django.shortcuts import redirect, render
 from .forms import InvoiceCreateForm, InvoiceItemForm
 from .models import InvoiceItem, Product
 
+from decimal import Decimal, InvalidOperation
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.shortcuts import redirect, render
+from .models import Customer, Invoice, InvoiceItem, Product
 
-@login_required
+
+@login_required(login_url='login')
 def create_invoice(request):
-    distributor = request.user
+    customers = Customer.objects.filter(distributor=request.user).order_by('name')
+    products = Product.objects.filter(distributor=request.user).order_by('name')
 
     if request.method == 'POST':
-        form = InvoiceCreateForm(request.POST, distributor=distributor)
-        product_ids = request.POST.getlist('product')
+        selected_customer_id = request.POST.get('customer_id', '').strip()
+        customer_name = request.POST.get('customer_name', '').strip()
+        customer_phone = request.POST.get('customer_phone', '').strip()
+        customer_address = request.POST.get('customer_address', '').strip()
+
+        product_ids = request.POST.getlist('product_id')
         quantities = request.POST.getlist('quantity')
-        gst_rates = request.POST.getlist('gst_rate')
-        discounts = request.POST.getlist('discount')
 
-        if not product_ids:
-            messages.error(request, "Please add at least one product item to the invoice.")
-        elif form.is_valid():
-            items_to_create = []
-            subtotal_sum = Decimal('0.00')
-            discount_sum = Decimal('0.00')
-            gst_sum = Decimal('0.00')
-            grand_total_sum = Decimal('0.00')
-            has_item_error = False
+        customer = None
+        if selected_customer_id:
+            customer = customers.filter(pk=selected_customer_id).first()
+            if customer:
+                customer_name = customer.name
+                customer_phone = customer_phone or (customer.phone or '')
+                customer_address = customer_address or (customer.address or '')
 
-            for idx, prod_id in enumerate(product_ids):
-                if not prod_id:
+        if not customer_name:
+            messages.error(request, "Please select a registered customer or enter customer name.")
+            return render(request, 'billing_app/create_invoice.html', {
+                'customers': customers,
+                'products': products,
+            })
+
+        if not customer:
+            customer, _ = Customer.objects.get_or_create(
+                distributor=request.user,
+                name=customer_name,
+                defaults={
+                    'phone': customer_phone,
+                    'address': customer_address,
+                }
+            )
+
+        items_to_create = []
+        subtotal = Decimal('0.00')
+        total_gst = Decimal('0.00')
+
+        for pid, qty_raw in zip(product_ids, quantities):
+            if not pid:
+                continue
+            try:
+                qty = int(qty_raw)
+                if qty <= 0:
                     continue
+            except (ValueError, TypeError):
+                continue
 
-                try:
-                    product = Product.objects.get(id=int(prod_id), distributor=distributor)
-                except (ValueError, Product.DoesNotExist):
-                    messages.error(request, f"Invalid product selected in row {idx + 1}.")
-                    has_item_error = True
-                    break
+            product = products.filter(pk=pid).first()
+            if not product:
+                continue
 
-                try:
-                    qty = int(quantities[idx]) if idx < len(quantities) else 1
-                    if qty < 1:
-                        raise ValueError("Quantity must be at least 1.")
-                except (ValueError, TypeError):
-                    messages.error(request, f"Invalid quantity in row {idx + 1}.")
-                    has_item_error = True
-                    break
-
-                try:
-                    raw_gst = gst_rates[idx] if idx < len(gst_rates) and gst_rates[idx] != '' else product.gst_rate
-                    gst_rate = Decimal(str(raw_gst))
-                    if gst_rate < Decimal('0.00') or gst_rate > Decimal('100.00'):
-                        raise InvalidOperation()
-                except (InvalidOperation, ValueError, TypeError):
-                    messages.error(request, f"Invalid GST rate in row {idx + 1}.")
-                    has_item_error = True
-                    break
-
-                try:
-                    raw_disc = discounts[idx] if idx < len(discounts) and discounts[idx] != '' else '0.00'
-                    disc = Decimal(str(raw_disc))
-                    if disc < Decimal('0.00'):
-                        raise InvalidOperation()
-                except (InvalidOperation, ValueError, TypeError):
-                    messages.error(request, f"Invalid discount in row {idx + 1}.")
-                    has_item_error = True
-                    break
-
-                line_sub = (product.price * qty).quantize(Decimal('0.01'))
-                line_disc = min(disc, line_sub).quantize(Decimal('0.01'))
-                taxable = (line_sub - line_disc).quantize(Decimal('0.01'))
-                line_gst = ((taxable * gst_rate) / Decimal('100')).quantize(Decimal('0.01'))
-                line_tot = (taxable + line_gst).quantize(Decimal('0.01'))
-
-                subtotal_sum += line_sub
-                discount_sum += line_disc
-                gst_sum += line_gst
-                grand_total_sum += line_tot
-
-                items_to_create.append({
-                    'product': product,
-                    'quantity': qty,
-                    'unit_price': product.price,
-                    'discount': line_disc,
-                    'gst_rate': gst_rate,
+            if product.stock < qty:
+                messages.error(request, f"Insufficient stock for '{product.name}' (Available: {product.stock}).")
+                return render(request, 'billing_app/create_invoice.html', {
+                    'customers': customers,
+                    'products': products,
                 })
 
-            if not has_item_error and not items_to_create:
-                messages.error(request, "Please select at least one valid product.")
-                has_item_error = True
+            line_sub = product.price * qty
+            line_gst = (line_sub * (product.gst_rate or Decimal('0.00'))) / Decimal('100')
+            subtotal += line_sub
+            total_gst += line_gst
+            items_to_create.append((product, qty, product.price, product.gst_rate or Decimal('0.00')))
 
-            if not has_item_error:
-                with transaction.atomic():
-                    invoice = form.save(commit=False)
-                    invoice.distributor = distributor
-                    invoice.subtotal = subtotal_sum.quantize(Decimal('0.01'))
-                    invoice.discount_amount = discount_sum.quantize(Decimal('0.01'))
-                    invoice.gst_amount = gst_sum.quantize(Decimal('0.01'))
-                    invoice.total_amount = grand_total_sum.quantize(Decimal('0.01'))
-                    invoice.save()
+        if not items_to_create:
+            messages.error(request, "Please select at least one valid product with quantity.")
+            return render(request, 'billing_app/create_invoice.html', {
+                'customers': customers,
+                'products': products,
+            })
 
-                    for item in items_to_create:
-                        InvoiceItem.objects.create(
-                            invoice=invoice,
-                            product=item['product'],
-                            quantity=item['quantity'],
-                            unit_price=item['unit_price'],
-                            discount=item['discount'],
-                            gst_rate=item['gst_rate'],
-                        )
+        grand_total = subtotal + total_gst
 
-                messages.success(request, f"Invoice #{invoice.invoice_number} created successfully!")
-                return redirect('create_invoice')
-    else:
-        form = InvoiceCreateForm(distributor=distributor)
+        with transaction.atomic():
+            invoice = Invoice.objects.create(
+                distributor=request.user,
+                customer=customer,
+                invoice_number=f"INV-{request.user.id}-{Invoice.objects.count() + 1001}",
+                subtotal=subtotal,
+                gst_amount=total_gst,
+                total_amount=grand_total,
+            )
+            for product, qty, unit_price, gst_rate in items_to_create:
+                InvoiceItem.objects.create(
+                    invoice=invoice,
+                    product=product,
+                    quantity=qty,
+                    unit_price=unit_price,
+                    gst_rate=gst_rate,
+                )
+                product.stock -= qty
+                product.save(update_fields=['stock'])
 
-    item_form = InvoiceItemForm(distributor=distributor)
-    products = Product.objects.filter(distributor=distributor).order_by('name')
+        messages.success(request, f"Invoice {invoice.invoice_number} generated successfully!")
+        return redirect('invoice_detail', invoice_id=invoice.id)
 
     return render(request, 'billing_app/create_invoice.html', {
-        'form': form,
-        'item_form': item_form,
+        'customers': customers,
         'products': products,
     })
 
@@ -1465,7 +1507,7 @@ def _find_user_by_email_or_mobile(identifier: str):
     if not cleaned:
         return None
 
-    # 1. Primary: Email se check karo
+    # 1. Primary: Email se check karoshboard
     user_by_email = User.objects.filter(email__iexact=cleaned).first()
     if user_by_email:
         return user_by_email
@@ -1703,28 +1745,6 @@ def _parse_product_data(request):
         "gst_rate": gst_rate,
     }, None
 
-
-@login_required
-def product_list_view(request):
-    products = Product.objects.filter(distributor=request.user).order_by("-created_at")
-    return render(request, "billing_app/product_list.html", {"products": products})
-
-
-@login_required
-def product_create_view(request):
-    if request.method == "POST":
-        data, err = _parse_product_data(request)
-        if err:
-            messages.error(request, err)
-            return render(request, "billing_app/product_form.html", {"mode": "create", "form_data": request.POST})
-
-        Product.objects.create(distributor=request.user, **data)
-        messages.success(request, "Product added successfully.")
-        return redirect("product_list")
-
-    return render(request, "billing_app/product_form.html", {"mode": "create"})
-
-
 @login_required
 def product_update_view(request, pk):
     product = get_object_or_404(Product, pk=pk, distributor=request.user)
@@ -1754,3 +1774,208 @@ def product_delete_view(request, pk):
     except IntegrityError:
         messages.error(request, "Cannot delete this product because it is already used in an invoice.")
     return redirect("product_list")
+
+from datetime import datetime, time
+from decimal import Decimal
+from io import BytesIO
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db.models import Count, Sum
+from django.http import HttpResponse
+from django.shortcuts import render
+from django.utils import timezone
+from xhtml2pdf import pisa
+
+from .models import Invoice
+
+
+def _get_filtered_invoices(request):
+    start_str = (request.GET.get("start_date") or "").strip()
+    end_str = (request.GET.get("end_date") or "").strip()
+
+    qs = (
+        Invoice.objects.filter(distributor=request.user)
+        .select_related("customer")
+        .order_by("-created_at")
+    )
+
+    start_date = None
+    end_date = None
+    error_msg = None
+
+    if start_str:
+        try:
+            start_date = datetime.strptime(start_str, "%Y-%m-%d").date()
+        except ValueError:
+            error_msg = "Invalid start date format."
+
+    if end_str:
+        try:
+            end_date = datetime.strptime(end_str, "%Y-%m-%d").date()
+        except ValueError:
+            error_msg = "Invalid end date format."
+
+    if start_date and end_date and start_date > end_date:
+        error_msg = "Start date cannot be after end date."
+
+    if error_msg:
+        return qs.none(), start_str, end_str, error_msg
+
+    tz = timezone.get_current_timezone()
+
+    if start_date:
+        start_dt = timezone.make_aware(datetime.combine(start_date, time.min), tz)
+        qs = qs.filter(created_at__gte=start_dt)
+
+    if end_date:
+        end_dt = timezone.make_aware(datetime.combine(end_date, time.max), tz)
+        qs = qs.filter(created_at__lte=end_dt)
+
+    return qs, start_str, end_str, None
+
+
+@login_required
+def admin_reports_view(request):
+    invoices_qs, start_date, end_date, error_msg = _get_filtered_invoices(request)
+
+    if error_msg:
+        messages.error(request, error_msg)
+
+    summary = invoices_qs.aggregate(
+        total_invoices=Count("id"),
+        total_collected=Sum("total_amount"),
+        total_subtotal=Sum("subtotal"),
+        total_discount=Sum("discount_amount"),
+        total_gst=Sum("gst_amount"),
+    )
+
+    context = {
+        "invoices": invoices_qs,
+        "start_date": start_date,
+        "end_date": end_date,
+        "total_invoices": summary["total_invoices"] or 0,
+        "total_collected": summary["total_collected"] or Decimal("0.00"),
+        "total_subtotal": summary["total_subtotal"] or Decimal("0.00"),
+        "total_discount": summary["total_discount"] or Decimal("0.00"),
+        "total_gst": summary["total_gst"] or Decimal("0.00"),
+    }
+    return render(request, "billing_app/admin_reports.html", context)
+
+
+@login_required
+def download_invoice_report_pdf(request):
+    invoices_qs, start_date, end_date, error_msg = _get_filtered_invoices(request)
+
+    if error_msg:
+        messages.error(request, error_msg)
+
+    summary = invoices_qs.aggregate(
+        total_invoices=Count("id"),
+        total_collected=Sum("total_amount"),
+        total_subtotal=Sum("subtotal"),
+        total_discount=Sum("discount_amount"),
+        total_gst=Sum("gst_amount"),
+    )
+
+    context = {
+        "invoices": invoices_qs,
+        "start_date": start_date,
+        "end_date": end_date,
+        "total_invoices": summary["total_invoices"] or 0,
+        "total_collected": summary["total_collected"] or Decimal("0.00"),
+        "total_subtotal": summary["total_subtotal"] or Decimal("0.00"),
+        "total_discount": summary["total_discount"] or Decimal("0.00"),
+        "total_gst": summary["total_gst"] or Decimal("0.00"),
+        "generated_at": timezone.localtime(timezone.now()),
+    }
+
+    html = render(request, "billing_app/admin_reports_pdf.html", context).content.decode("utf-8")
+    pdf_buffer = BytesIO()
+    pisa_status = pisa.CreatePDF(src=html, dest=pdf_buffer, encoding="utf-8")
+
+    if pisa_status.err:
+        return HttpResponse("Error generating PDF report.", status=500)
+
+    filename = "invoice_report.pdf"
+    if start_date or end_date:
+        filename = f"invoice_report_{start_date or 'start'}_to_{end_date or 'end'}.pdf"
+
+    response = HttpResponse(pdf_buffer.getvalue(), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+from decimal import Decimal, InvalidOperation
+
+
+def _parse_product_inputs(request):
+    errors = []
+
+    name = request.POST.get('name', '').strip()
+    category = request.POST.get('category', '').strip() or 'General'
+    price_raw = request.POST.get('price', '').strip()
+    stock_raw = request.POST.get('stock', '').strip()
+    gst_raw = request.POST.get('gst_rate', '0.00').strip()
+
+    if not name:
+        errors.append("Product name is required.")
+
+    try:
+        price = Decimal(price_raw)
+        if price <= Decimal('0'):
+            errors.append("Price must be greater than 0.")
+    except (InvalidOperation, TypeError):
+        price = Decimal('0.00')
+        errors.append("Enter a valid numeric price.")
+
+    try:
+        stock = int(stock_raw)
+        if stock < 0:
+            errors.append("Stock cannot be negative.")
+    except (ValueError, TypeError):
+        stock = 0
+        errors.append("Enter a valid integer stock quantity.")
+
+    try:
+        gst_rate = Decimal(gst_raw or '0.00')
+        if gst_rate < Decimal('0') or gst_rate > Decimal('100'):
+            errors.append("GST rate must be between 0 and 100.")
+    except (InvalidOperation, TypeError):
+        gst_rate = Decimal('0.00')
+        errors.append("Enter a valid GST rate.")
+
+    parsed = {
+        'name': name,
+        'category': category,
+        'price': price,
+        'stock': stock,
+        'gst_rate': gst_rate,
+    }
+    return parsed, errors
+
+from datetime import datetime
+
+
+def _parse_report_dates(request):
+    start_str = request.GET.get('start_date', '').strip()
+    end_str = request.GET.get('end_date', '').strip()
+    start_date = None
+    end_date = None
+    error = None
+
+    if start_str:
+        try:
+            start_date = datetime.strptime(start_str, '%Y-%m-%d').date()
+        except ValueError:
+            error = "Invalid start date."
+
+    if end_str:
+        try:
+            end_date = datetime.strptime(end_str, '%Y-%m-%d').date()
+        except ValueError:
+            error = "Invalid end date."
+
+    if start_date and end_date and start_date > end_date:
+        error = "Start date cannot be after end date."
+
+    return start_str, end_str, start_date, end_date, error

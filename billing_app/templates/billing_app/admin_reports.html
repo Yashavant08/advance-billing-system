@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice Reports | Advance Billing System</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-canvas: #f1f5f9;
+            --surface: #ffffff;
+            --ink-primary: #0f172a;
+            --ink-muted: #64748b;
+            --border-subtle: #e2e8f0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-canvas);
+            color: var(--ink-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .navbar-custom {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .brand-icon {
+            background: linear-gradient(135deg, #3b82f6, #6366f1);
+            width: 36px;
+            height: 36px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 10px;
+        }
+
+        .report-card {
+            background: var(--surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 18px;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+        }
+
+        .kpi-card {
+            background: var(--surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            padding: 18px 20px;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            height: 100%;
+        }
+
+        .kpi-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 22px rgba(15, 23, 42, 0.07);
+        }
+
+        .kpi-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.05rem;
+            flex-shrink: 0;
+        }
+
+        .kpi-label {
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--ink-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .kpi-value {
+            font-size: 1.45rem;
+            font-weight: 700;
+            color: var(--ink-primary);
+            margin-top: 2px;
+        }
+
+        .form-control {
+            border-radius: 10px;
+            border: 1px solid #cbd5e1;
+            padding: 8px 12px;
+            font-size: 0.9rem;
+            background-color: #f8fafc;
+        }
+
+        .form-control:focus {
+            background-color: #ffffff;
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .btn-action {
+            border-radius: 10px;
+            padding: 8px 14px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            transition: all 0.18s ease;
+        }
+
+        .table thead th {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            padding: 13px 16px;
+            border: none;
+            white-space: nowrap;
+        }
+
+        .table tbody td {
+            padding: 13px 16px;
+            font-size: 0.9rem;
+            color: #334155;
+            border-color: #f1f5f9;
+            vertical-align: middle;
+        }
+
+        .table tbody tr:hover {
+            background-color: #f8fafc;
+        }
+
+        .inv-badge {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.82rem;
+            background-color: #eff6ff;
+            color: #1d4ed8;
+            padding: 4px 9px;
+            border-radius: 7px;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <nav class="navbar navbar-dark navbar-custom px-3 px-sm-4 py-3 sticky-top">
+        <div class="container">
+            <a class="navbar-brand fw-bold fs-6 d-flex align-items-center gap-2" href="{% url 'dashboard' %}">
+                <span class="brand-icon"><i class="fa-solid fa-bolt text-white small"></i></span>
+                <span>Advance Billing <span class="text-primary fw-normal">Pro</span></span>
+            </a>
+
+            <div class="d-flex align-items-center gap-2">
+                <a href="{% url 'dashboard' %}" class="btn btn-outline-light btn-sm rounded-pill px-3 py-1.5 fw-medium">
+                    <i class="fa-solid fa-arrow-left me-1"></i> Back to Dashboard
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container py-4 py-md-5 flex-grow-1">
+
+        <!-- Page Header -->
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1 fw-semibold">
+                        <i class="fa-solid fa-chart-line me-1"></i> Analytics &amp; Export
+                    </span>
+                    {% if start_date or end_date %}
+                        <span class="badge bg-info-subtle text-info-emphasis rounded-pill px-3 py-1 fw-medium">
+                            {{ start_date|default:"Beginning" }} &rarr; {{ end_date|default:"Today" }}
+                        </span>
+                    {% endif %}
+                </div>
+                <h1 class="h3 fw-bold text-dark mb-1">Invoice Reports</h1>
+                <p class="text-muted small mb-0">Filter invoices by date range, track collected revenue, and export formatted PDF statements.</p>
+            </div>
+
+            <a href="{% url 'dashboard' %}" class="btn btn-white bg-white border btn-action text-dark shadow-sm">
+                <i class="fa-solid fa-grid-2 me-1 text-primary"></i> Dashboard
+            </a>
+        </div>
+
+        {% if messages %}
+            {% for message in messages %}
+                <div class="alert alert-danger alert-dismissible fade show rounded-3 border-0 shadow-sm mb-4" role="alert">
+                    <i class="fa-solid fa-circle-exclamation me-2"></i>{{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            {% endfor %}
+        {% endif %}
+
+        <!-- Date Range Filter Card -->
+        <section class="report-card p-3 p-md-4 mb-4">
+            <form method="GET" class="row g-3 align-items-end">
+                <div class="col-sm-6 col-md-3">
+                    <label for="start_date" class="form-label small fw-semibold text-secondary mb-1">
+                        <i class="fa-regular fa-calendar me-1 text-primary"></i> Start Date
+                    </label>
+                    <input type="date" id="start_date" name="start_date" value="{{ start_date }}" class="form-control">
+                </div>
+
+                <div class="col-sm-6 col-md-3">
+                    <label for="end_date" class="form-label small fw-semibold text-secondary mb-1">
+                        <i class="fa-regular fa-calendar-check me-1 text-primary"></i> End Date
+                    </label>
+                    <input type="date" id="end_date" name="end_date" value="{{ end_date }}" class="form-control">
+                </div>
+
+                <div class="col-md-6 d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-primary btn-action shadow-sm">
+                        <i class="fa-solid fa-filter"></i>
+                        <span>Filter Report</span>
+                    </button>
+                    <a href="{% url 'admin_reports' %}" class="btn btn-light border btn-action text-dark">
+                        <i class="fa-solid fa-rotate-left"></i>
+                        <span>Reset</span>
+                    </a>
+                    <a href="{% url 'download_invoice_report_pdf' %}?start_date={{ start_date }}&end_date={{ end_date }}" class="btn btn-danger btn-action shadow-sm ms-md-auto">
+                        <i class="fa-solid fa-file-pdf"></i>
+                        <span>Download PDF</span>
+                    </a>
+                </div>
+            </form>
+        </section>
+
+        <!-- Summary KPI Cards -->
+        <section class="row g-3 g-md-4 mb-4">
+            <div class="col-sm-6 col-xl-3">
+                <div class="kpi-card d-flex align-items-center justify-content-between gap-3">
+                    <div>
+                        <div class="kpi-label">Total Invoices</div>
+                        <div class="kpi-value">{{ total_invoices }}</div>
+                    </div>
+                    <div class="kpi-icon bg-primary-subtle text-primary">
+                        <i class="fa-solid fa-file-invoice"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-xl-3">
+                <div class="kpi-card d-flex align-items-center justify-content-between gap-3">
+                    <div>
+                        <div class="kpi-label">Total Amount Collected</div>
+                        <div class="kpi-value text-success">₹{{ total_collected }}</div>
+                    </div>
+                    <div class="kpi-icon bg-success-subtle text-success">
+                        <i class="fa-solid fa-indian-rupee-sign"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-xl-3">
+                <div class="kpi-card d-flex align-items-center justify-content-between gap-3">
+                    <div>
+                        <div class="kpi-label">Total GST</div>
+                        <div class="kpi-value text-info-emphasis">₹{{ total_gst }}</div>
+                    </div>
+                    <div class="kpi-icon bg-info-subtle text-info-emphasis">
+                        <i class="fa-solid fa-percent"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-xl-3">
+                <div class="kpi-card d-flex align-items-center justify-content-between gap-3">
+                    <div>
+                        <div class="kpi-label">Total Discount</div>
+                        <div class="kpi-value text-warning-emphasis">₹{{ total_discount }}</div>
+                    </div>
+                    <div class="kpi-icon bg-warning-subtle text-warning-emphasis">
+                        <i class="fa-solid fa-tags"></i>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Invoices Table Card -->
+        <section class="report-card overflow-hidden">
+            <div class="px-4 py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2 bg-white">
+                <h2 class="h6 fw-bold text-dark mb-0">
+                    <i class="fa-solid fa-table-list me-2 text-primary"></i> Filtered Invoice Breakdown
+                </h2>
+                <span class="text-muted small fw-medium">
+                    Showing <strong>{{ total_invoices }}</strong> record{{ total_invoices|pluralize }}
+                </span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Invoice #</th>
+                            <th>Customer</th>
+                            <th>Date</th>
+                            <th class="text-end">Subtotal</th>
+                            <th class="text-end">Discount</th>
+                            <th class="text-end">GST</th>
+                            <th class="text-end">Total Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for inv in invoices %}
+                        <tr>
+                            <td><span class="inv-badge">{{ inv.invoice_number }}</span></td>
+                            <td class="fw-semibold text-dark">{{ inv.customer.name }}</td>
+                            <td class="text-muted">{{ inv.created_at|date:"d M Y, h:i A" }}</td>
+                            <td class="text-end">₹{{ inv.subtotal }}</td>
+                            <td class="text-end text-muted">₹{{ inv.discount_amount }}</td>
+                            <td class="text-end">₹{{ inv.gst_amount }}</td>
+                            <td class="text-end fw-bold text-dark">₹{{ inv.total_amount }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-5">
+                                <i class="fa-solid fa-folder-open fs-2 d-block mb-2 opacity-50"></i>
+                                No invoices found for the selected date range.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="text-center text-muted small py-3 mt-4 border-top bg-white">
+        <div class="container">
+            Advance Billing &amp; QR Management System &bull; Reports Module
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

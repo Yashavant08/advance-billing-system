@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        @page { size: A4; margin: 18mm; }
+        body { font-family: Helvetica, Arial, sans-serif; font-size: 11px; color: #222; }
+        h2 { margin: 0 0 6px 0; }
+        .meta { color: #555; margin-bottom: 14px; font-size: 10px; }
+        .summary-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+        .summary-table td { border: 1px solid #ccc; padding: 8px; }
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th, .data-table td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
+        .data-table th { background-color: #222; color: #fff; }
+    </style>
+</head>
+<body>
+    <h2>Invoice Report</h2>
+    <div class="meta">
+        Date Range: <strong>{{ start_date|default:"All" }}</strong> to <strong>{{ end_date|default:"All" }}</strong> |
+        Generated On: {{ generated_at|date:"d M Y, h:i A" }}
+    </div>
+
+    <table class="summary-table">
+        <tr>
+            <td><strong>Total Invoices:</strong> {{ total_invoices }}</td>
+            <td><strong>Total Amount Collected:</strong> Rs. {{ total_collected }}</td>
+            <td><strong>Total GST:</strong> Rs. {{ total_gst }}</td>
+            <td><strong>Total Discount:</strong> Rs. {{ total_discount }}</td>
+        </tr>
+    </table>
+
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Invoice #</th>
+                <th>Customer</th>
+                <th>Date</th>
+                <th>Subtotal</th>
+                <th>Discount</th>
+                <th>GST</th>
+                <th>Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for inv in invoices %}
+            <tr>
+                <td>{{ inv.invoice_number }}</td>
+                <td>{{ inv.customer.name }}</td>
+                <td>{{ inv.created_at|date:"d M Y" }}</td>
+                <td>Rs. {{ inv.subtotal }}</td>
+                <td>Rs. {{ inv.discount_amount }}</td>
+                <td>Rs. {{ inv.gst_amount }}</td>
+                <td><strong>Rs. {{ inv.total_amount }}</strong></td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="7" style="text-align: center;">No invoices found in this range.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>

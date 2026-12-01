@@ -130,6 +130,7 @@
         .icon-green { background-color: #ecfdf5; color: #059669; }
         .icon-purple { background-color: #f5f3ff; color: #7c3aed; }
         .icon-slate { background-color: #f1f5f9; color: #334155; }
+        .icon-amber { background-color: #fffbeb; color: #d97706; }
 
         .btn-modern {
             font-weight: 600;
@@ -176,6 +177,10 @@
                     <i class="fa-solid fa-file-invoice"></i>
                     <span>Invoices</span>
                 </a>
+                <a href="{% url 'admin_reports' %}" class="btn btn-outline-info btn-sm px-3 py-2 rounded-pill fw-medium d-none d-md-inline-flex align-items-center gap-1">
+                    <i class="fa-solid fa-chart-line"></i>
+                    <span>Reports</span>
+                </a>
                 <div class="dropdown">
                     <button class="text-light user-pill d-inline-flex align-items-center gap-2 dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="fa-solid fa-circle-user text-info"></i>
@@ -185,6 +190,11 @@
                         <li>
                             <a class="dropdown-item py-2 fw-medium" href="{% url 'invoice_list' %}">
                                 <i class="fa-solid fa-file-invoice me-2 text-success"></i>All Invoices
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item py-2 fw-medium" href="{% url 'admin_reports' %}">
+                                <i class="fa-solid fa-chart-line me-2 text-warning"></i>Reports &amp; PDF
                             </a>
                         </li>
                         <li>
@@ -217,6 +227,9 @@
                     </p>
                 </div>
                 <div class="col-lg-5 text-lg-end d-flex flex-wrap justify-content-lg-end gap-2">
+                    <a href="{% url 'admin_reports' %}" class="btn btn-hero-outline fw-semibold px-4 py-2.5 rounded-pill">
+                        <i class="fa-solid fa-chart-line me-2"></i> Reports
+                    </a>
                     <a href="{% url 'invoice_list' %}" class="btn btn-hero-outline fw-semibold px-4 py-2.5 rounded-pill">
                         <i class="fa-solid fa-file-invoice me-2"></i> View Invoices
                     </a>
@@ -247,7 +260,7 @@
         <!-- Action Cards Grid -->
         <div class="row g-4">
             <!-- Inventory -->
-            <div class="col-md-6 col-lg-3">
+            <div class="col-md-6 col-xl-3">
                 <div class="action-card p-4 h-100 d-flex flex-column">
                     <div class="icon-box icon-blue">
                         <i class="fa-solid fa-boxes-stacked"></i>
@@ -269,7 +282,7 @@
             </div>
 
             <!-- Invoices & QR -->
-            <div class="col-md-6 col-lg-3">
+            <div class="col-md-6 col-xl-3">
                 <div class="action-card p-4 h-100 d-flex flex-column">
                     <div class="icon-box icon-green">
                         <i class="fa-solid fa-file-invoice-dollar"></i>
@@ -291,7 +304,7 @@
             </div>
 
             <!-- Customers -->
-            <div class="col-md-6 col-lg-3">
+            <div class="col-md-6 col-xl-3">
                 <div class="action-card p-4 h-100 d-flex flex-column">
                     <div class="icon-box icon-purple">
                         <i class="fa-solid fa-users"></i>
@@ -312,18 +325,25 @@
                 </div>
             </div>
 
-            <!-- Order History -->
-            <div class="col-md-6 col-lg-3">
+            <!-- Reports & Order History -->
+            <div class="col-md-6 col-xl-3">
                 <div class="action-card p-4 h-100 d-flex flex-column">
-                    <div class="icon-box icon-slate">
-                        <i class="fa-solid fa-clock-rotate-left"></i>
+                    <div class="icon-box icon-amber">
+                        <i class="fa-solid fa-chart-pie"></i>
                     </div>
-                    <h3 class="h5 fw-bold text-dark mb-2">Order History</h3>
-                    <p class="text-muted small mb-4">Track all previously generated customer invoices and digital QR records.</p>
-                    <a href="{% url 'order_history' %}" class="btn btn-dark btn-modern mt-auto">
-                        <span>Past Orders</span>
-                        <i class="fa-solid fa-arrow-right arrow-slide"></i>
-                    </a>
+                    <h3 class="h5 fw-bold text-dark mb-2">Reports &amp; History</h3>
+                    <p class="text-muted small mb-4">Filter invoices by date range, view collected totals, download PDF reports, or check past orders.</p>
+
+                    <div class="mt-auto d-flex flex-column gap-2">
+                        <a href="{% url 'admin_reports' %}" class="btn btn-warning btn-modern w-100 text-dark">
+                            <i class="fa-solid fa-chart-line"></i>
+                            <span>Open Reports</span>
+                        </a>
+                        <a href="{% url 'order_history' %}" class="btn btn-dark btn-modern w-100">
+                            <span>Past Orders</span>
+                            <i class="fa-solid fa-arrow-right arrow-slide"></i>
+                        </a>
+                    </div>
                 </div>
             </div>
         </div>
