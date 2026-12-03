@@ -36,5 +36,6 @@ urlpatterns = [
     path("products/<int:pk>/delete/", views.product_delete_view, name="product_delete"),
     path("reports/", views.admin_reports_view, name="admin_reports"),
     path("reports/pdf/", views.download_invoice_report_pdf, name="download_invoice_report_pdf"),
+    path('qr/decode/', views.qr_decode_endpoint, name='qr_decode'),
 
 ]

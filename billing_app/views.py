@@ -1775,7 +1775,7 @@ def product_delete_view(request, pk):
         messages.error(request, "Cannot delete this product because it is already used in an invoice.")
     return redirect("product_list")
 
-from datetime import datetime, time
+
 from decimal import Decimal
 from io import BytesIO
 
@@ -1979,3 +1979,180 @@ def _parse_report_dates(request):
         error = "Start date cannot be after end date."
 
     return start_str, end_str, start_date, end_date, error
+
+import time
+from django.utils import timezone
+
+
+def _generate_invoice_number():
+    ts = timezone.localtime().strftime("%Y%m%d%H%M%S")
+    millis = int((time.time() * 1000) % 1000)
+    return f"INV-{ts}{millis:03d}"
+
+from datetime import datetime
+from django.contrib import messages
+
+
+def _validate_report_dates(request):
+    start_str = request.GET.get('start_date', '').strip()
+    end_str = request.GET.get('end_date', '').strip()
+
+    if not start_str or not end_str:
+        return None, None, "Please select both Start Date and End Date."
+
+    try:
+        start_date = datetime.strptime(start_str, '%Y-%m-%d').date()
+        end_date = datetime.strptime(end_str, '%Y-%m-%d').date()
+    except ValueError:
+        return None, None, "Invalid date format provided."
+
+    if start_date > end_date:
+        return None, None, "Start Date cannot be after End Date."
+
+    return start_date, end_date, None
+
+import cv2
+import numpy as np
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
+from django.shortcuts import render
+
+
+@login_required(login_url='login')
+def decode_qr_view(request):
+    if request.method == 'POST':
+        uploaded_file = request.FILES.get('qr_image')
+        if not uploaded_file:
+            return JsonResponse({'success': False, 'error': 'Please upload a QR code image.'}, status=400)
+
+        file_bytes = np.frombuffer(uploaded_file.read(), np.uint8)
+        img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+        if img is None:
+            return JsonResponse({'success': False, 'error': 'Invalid or corrupted image file.'}, status=400)
+
+        detector = cv2.QRCodeDetector()
+        data, _, _ = detector.detectAndDecode(img)
+
+        if not data:
+            return JsonResponse({'success': False, 'error': 'No QR code detected in the image.'}, status=400)
+
+        return JsonResponse({'success': True, 'qr_data': data})
+
+    return render(request, 'billing_app/qr_decoder.html')
+
+import time
+
+
+def _generate_invoice_number():
+    return f"INV-{time.time_ns()}"
+
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    cv2 = None
+    np = None
+
+
+def read_qr_from_uploaded_file(uploaded_file):
+    """
+    Uploaded image file se QR code ka text/data decode karke return karta hai.
+    Returns: (qr_data: str | None, error_message: str | None)
+    """
+    if uploaded_file is None:
+        return None, "Please upload a QR code image."
+
+    if cv2 is None or np is None:
+        return None, "OpenCV (cv2) and numpy are not installed. Run: py -m pip install opencv-python numpy"
+
+    file_bytes = np.frombuffer(uploaded_file.read(), np.uint8)
+    if file_bytes.size == 0:
+        return None, "Uploaded file is empty."
+
+    img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+    if img is None:
+        return None, "Invalid or unsupported image file."
+
+    detector = cv2.QRCodeDetector()
+    data, _, _ = detector.detectAndDecode(img)
+
+    if not data:
+        return None, "No readable QR code found in the image."
+
+    return data.strip(), None
+
+from io import BytesIO
+from PIL import Image, UnidentifiedImageError
+try:
+    from pyzbar.pyzbar import decode as pyzbar_decode
+except Exception:
+    pyzbar_decode = None
+
+
+def read_qr_with_pyzbar(uploaded_file):
+    if uploaded_file is None:
+        return None, "Please upload a QR code image."
+
+    if pyzbar_decode is None:
+        return None, "pyzbar is not installed. Run: py -m pip install pyzbar pillow"
+
+    try:
+        image = Image.open(BytesIO(uploaded_file.read()))
+        image.load()
+    except (UnidentifiedImageError, OSError):
+        return None, "Invalid or corrupted image file."
+
+    decoded_objs = pyzbar_decode(image)
+    if not decoded_objs:
+        return None, "No readable QR code found in the image."
+
+    raw_data = decoded_objs[0].data.decode("utf-8", errors="replace").strip()
+    return raw_data, None
+
+from datetime import datetime
+from django.contrib import messages
+
+
+def validate_date_range(request):
+    start_raw = (request.GET.get('start_date') or '').strip()
+    end_raw = (request.GET.get('end_date') or '').strip()
+
+    if not start_raw or not end_raw:
+        return None, None, "Please select both Start Date and End Date."
+
+    try:
+        start_date = datetime.strptime(start_raw, '%Y-%m-%d').date()
+        end_date = datetime.strptime(end_raw, '%Y-%m-%d').date()
+    except ValueError:
+        return None, None, "Invalid date format. Use YYYY-MM-DD."
+
+    if start_date > end_date:
+        return None, None, "Start Date cannot be greater than End Date."
+
+    return start_date, end_date, None
+
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.views.decorators.http import require_http_methods
+
+
+@login_required(login_url='login')
+@require_http_methods(['GET', 'POST'])
+def qr_decode_endpoint(request):
+    if request.method == 'POST':
+        uploaded_file = request.FILES.get('qr_image')
+        qr_data, error = read_qr_from_uploaded_file(uploaded_file)
+
+        if error:
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({'success': False, 'error': error}, status=400)
+            messages.error(request, error)
+            return render(request, 'billing_app/qr_decoder.html')
+
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': True, 'qr_data': qr_data})
+
+        return render(request, 'billing_app/qr_decoder.html', {'qr_data': qr_data})
+
+    return render(request, 'billing_app/qr_decoder.html')
