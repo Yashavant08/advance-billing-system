@@ -1,237 +1,368 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
+    <title>Tax Invoice - {{ invoice.invoice_number|default:invoice.pk }}</title>
     <style>
         @page {
-            size: A4;
-            margin: 14mm;
+            size: A4 portrait;
+            margin: 10mm 11mm;
         }
+
         body {
             font-family: Helvetica, Arial, sans-serif;
             color: #0f172a;
-            font-size: 10px;
-            line-height: 1.45;
-        }
-        .top-bar {
+            background-color: #ffffff;
+            font-size: 9.8pt;
+            line-height: 1.42;
             width: 100%;
-            border-bottom: 2px solid #0f172a;
-            padding-bottom: 12px;
+            margin: 0;
+            padding: 0;
+        }
+
+        .accent-bar {
+            width: 100%;
+            height: 4px;
+            background-color: #0f355e;
+            margin-bottom: 12px;
+        }
+
+        .header-table {
+            width: 100%;
+            border-collapse: collapse;
             margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1.5px solid #e2e8f0;
         }
-        .brand-wrap {
-            vertical-align: middle;
+
+        .brand-cell {
+            width: 62%;
+            vertical-align: top;
         }
-        .logo-box {
-            display: inline-block;
-            background-color: #0f172a;
-            color: #ffffff;
-            font-weight: bold;
-            font-size: 13px;
-            padding: 7px 11px;
-            border-radius: 5px;
-            margin-right: 8px;
-            letter-spacing: 0.5px;
+
+        .brand-logo-img {
+            height: 44px;
+            width: auto;
+            display: block;
         }
+
         .brand-title {
-            font-size: 18px;
+            font-size: 15pt;
             font-weight: bold;
-            color: #0f172a;
-            vertical-align: middle;
+            color: #0f355e;
+            line-height: 1.15;
         }
-        .brand-meta {
-            font-size: 9.2px;
+
+        .brand-tagline {
+            font-size: 8.2pt;
+            color: #0284c7;
+            font-weight: bold;
+            letter-spacing: 0.4px;
+            margin-top: 2px;
+        }
+
+        .brand-sub {
+            margin-top: 6px;
+            font-size: 8.8pt;
             color: #475569;
-            margin-top: 4px;
         }
-        .invoice-box {
+
+        .meta-cell {
+            width: 38%;
+            vertical-align: top;
             text-align: right;
-            vertical-align: middle;
         }
-        .doc-label {
+
+        .invoice-pill {
             display: inline-block;
             background-color: #f1f5f9;
-            color: #0f172a;
+            color: #0f355e;
             border: 1px solid #cbd5e1;
-            font-size: 8.5px;
+            font-size: 8pt;
             font-weight: bold;
-            padding: 3px 8px;
-            border-radius: 3px;
             text-transform: uppercase;
-            margin-bottom: 4px;
+            letter-spacing: 0.8px;
+            padding: 3px 9px;
+            border-radius: 3px;
+            margin-bottom: 6px;
         }
-        .invoice-lines {
-            font-size: 9.8px;
+
+        .meta-text {
+            font-size: 9pt;
             color: #334155;
+            line-height: 1.5;
         }
-        .party-table {
+
+        .meta-text strong {
+            color: #0f172a;
+        }
+
+        .info-grid {
             width: 100%;
-            border-collapse: separate;
-            border-spacing: 8px 0;
-            margin: 0 -8px 14px -8px;
+            border-collapse: collapse;
+            margin-bottom: 14px;
         }
-        .party-card {
+
+        .info-left-col {
             width: 50%;
             vertical-align: top;
+            padding-right: 6px;
+        }
+
+        .info-right-col {
+            width: 50%;
+            vertical-align: top;
+            padding-left: 6px;
+        }
+
+        .info-box {
             background-color: #f8fafc;
             border: 1px solid #e2e8f0;
+            border-radius: 4px;
             padding: 9px 11px;
-            font-size: 9.6px;
+            min-height: 82px;
         }
-        .card-heading {
-            font-size: 8.5px;
+
+        .box-title {
+            font-size: 8pt;
             font-weight: bold;
             text-transform: uppercase;
-            letter-spacing: 0.6px;
+            letter-spacing: 0.7px;
             color: #64748b;
             border-bottom: 1px solid #e2e8f0;
             padding-bottom: 4px;
             margin-bottom: 6px;
         }
+
+        .customer-name {
+            font-size: 10.5pt;
+            font-weight: bold;
+            color: #0f172a;
+            margin-bottom: 3px;
+        }
+
+        .box-line {
+            font-size: 9pt;
+            color: #334155;
+            margin-bottom: 2px;
+        }
+
+        .box-line strong {
+            color: #0f172a;
+        }
+
         .items-table {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 14px;
         }
-        .items-table th {
-            background-color: #0f172a;
+
+        .items-table thead th {
+            background-color: #0f355e;
             color: #ffffff;
+            font-size: 8.3pt;
             font-weight: bold;
-            font-size: 9px;
             text-transform: uppercase;
             letter-spacing: 0.4px;
-            padding: 7px 8px;
+            padding: 7px 7px;
+            border: 1px solid #0f355e;
+        }
+
+        .items-table tbody td {
+            padding: 7px 7px;
+            font-size: 9pt;
+            color: #1e293b;
+            border-bottom: 1px solid #e2e8f0;
+            vertical-align: middle;
+        }
+
+        .items-table tbody tr.alt-row td {
+            background-color: #f8fafc;
+        }
+
+        .text-left {
             text-align: left;
         }
-        .items-table td {
-            padding: 7px 8px;
-            border-bottom: 1px solid #e2e8f0;
-            font-size: 9.6px;
-            color: #1e293b;
+
+        .text-center {
+            text-align: center;
         }
-        .items-table tr.alt-row td {
-            background-color: #f8fafc;
-        }
-        .th-right, .td-right {
+
+        .text-right {
             text-align: right;
         }
-        .th-center, .td-center {
+
+        .empty-row td {
+            padding: 14px;
             text-align: center;
+            color: #64748b;
+            font-size: 9pt;
         }
-        .summary-wrap {
+
+        .bottom-grid {
             width: 100%;
+            border-collapse: collapse;
             margin-top: 4px;
         }
-        .qr-col {
-            width: 44%;
+
+        .qr-cell {
+            width: 42%;
             vertical-align: top;
+            padding-right: 10px;
         }
-        .qr-card {
+
+        .qr-panel {
+            display: inline-block;
             border: 1px solid #e2e8f0;
             background-color: #f8fafc;
-            padding: 8px;
-            width: 132px;
+            border-radius: 4px;
+            padding: 8px 10px;
             text-align: center;
         }
-        .qr-img {
-            width: 104px;
-            height: 104px;
+
+        .qr-image {
+            width: 98px;
+            height: 98px;
         }
-        .qr-caption {
-            font-size: 8.2px;
-            color: #64748b;
+
+        .qr-label {
+            font-size: 8pt;
+            color: #475569;
             margin-top: 4px;
         }
-        .totals-col {
-            width: 56%;
+
+        .totals-cell {
+            width: 58%;
             vertical-align: top;
+            padding-left: 6px;
         }
+
         .totals-table {
             width: 100%;
             border-collapse: collapse;
-            border: 1px solid #e2e8f0;
+            border: 1px solid #cbd5e1;
         }
+
         .totals-table td {
             padding: 6px 10px;
+            font-size: 9.2pt;
             border-bottom: 1px solid #e2e8f0;
-            font-size: 9.8px;
         }
-        .totals-label {
+
+        .totals-key {
+            color: #475569;
+            text-align: left;
+        }
+
+        .totals-value {
+            color: #0f172a;
+            font-weight: bold;
+            text-align: right;
+        }
+
+        .grand-row td {
+            background-color: #0f355e;
+            color: #ffffff;
+            font-size: 10.5pt;
+            font-weight: bold;
+            padding: 8px 10px;
+            border: 1px solid #0f355e;
+        }
+
+        .grand-row .totals-key,
+        .grand-row .totals-value {
+            color: #ffffff;
+        }
+
+        .terms-box {
+            margin-top: 16px;
+            padding: 8px 11px;
+            background-color: #f8fafc;
+            border-left: 3px solid #0f355e;
+            border-top: 1px solid #e2e8f0;
+            border-right: 1px solid #e2e8f0;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 8.4pt;
             color: #475569;
         }
-        .totals-val {
-            text-align: right;
-            font-weight: bold;
+
+        .terms-box strong {
             color: #0f172a;
         }
-        .grand-total-row td {
-            background-color: #0f172a;
-            color: #ffffff;
-            font-size: 11px;
-            font-weight: bold;
-            padding: 8px 10px;
-            border: none;
-        }
-        .grand-total-row .totals-label,
-        .grand-total-row .totals-val {
-            color: #ffffff;
-        }
-        .notes-box {
-            margin-top: 16px;
-            padding: 8px 10px;
-            background-color: #f8fafc;
-            border-left: 3px solid #0f172a;
-            font-size: 8.8px;
-            color: #475569;
-        }
-        .footer {
-            margin-top: 18px;
+
+        .footer-note {
+            margin-top: 14px;
             padding-top: 8px;
             border-top: 1px solid #e2e8f0;
             text-align: center;
-            font-size: 8.5px;
+            font-size: 8.2pt;
             color: #64748b;
         }
     </style>
 </head>
 <body>
-    <table class="top-bar">
+    <div class="accent-bar"></div>
+
+    <table class="header-table">
         <tr>
-            <td class="brand-wrap">
-                <span class="logo-box">ABS</span>
-                <span class="brand-title">Advance Billing System</span>
-                <div class="brand-meta">
+            <td class="brand-cell">
+                <table style="border-collapse: collapse;">
+                    <tr>
+                        {% if logo_base64 %}
+                        <td style="vertical-align: middle; padding-right: 10px;">
+                            <img class="brand-logo-img" src="data:image/jpeg;base64,{{ logo_base64 }}" alt="Vyapar Setu Logo">
+                        </td>
+                        {% endif %}
+                        <td style="vertical-align: middle;">
+                            <div class="brand-title">Vyapar Setu</div>
+                            <div class="brand-tagline">Smart Trade &amp; Billing</div>
+                        </td>
+                    </tr>
+                </table>
+                <div class="brand-sub">
                     <strong>Distributor:</strong> {{ distributor.get_full_name|default:distributor.username }}
-                    {% if distributor.distributorprofile.phone %} · <strong>Phone:</strong> {{ distributor.distributorprofile.phone }}{% endif %}
+                    {% if distributor.distributorprofile.phone %}
+                        &nbsp;|&nbsp;<strong>Phone:</strong> {{ distributor.distributorprofile.phone }}
+                    {% endif %}
                 </div>
             </td>
-            <td class="invoice-box">
-                <div class="doc-label">Tax Invoice</div>
-                <div class="invoice-lines">
-                    <strong>Invoice No:</strong> {{ invoice.invoice_number|default:invoice.pk }}<br>
-                    <strong>Date:</strong> {{ invoice.created_at|date:"d M Y, h:i A" }}
+            <td class="meta-cell">
+                <div class="invoice-pill">Tax Invoice</div>
+                <div class="meta-text">
+                    <div><strong>Invoice No:</strong> {{ invoice.invoice_number|default:invoice.pk }}</div>
+                    <div><strong>Date:</strong> {{ invoice.created_at|date:"d M Y, h:i A" }}</div>
                 </div>
             </td>
         </tr>
     </table>
 
-    <table class="party-table">
+    <table class="info-grid">
         <tr>
-            <td class="party-card">
-                <div class="card-heading">Billed To</div>
-                <strong style="font-size: 10.5px; color: #0f172a;">{{ customer.name }}</strong><br>
-                {% if customer.phone %}<span>Phone: {{ customer.phone }}</span><br>{% endif %}
-                {% if customer.email %}<span>Email: {{ customer.email }}</span><br>{% endif %}
-                {% if customer.address %}<span>Address: {{ customer.address }}</span>{% endif %}
+            <td class="info-left-col">
+                <div class="info-box">
+                    <div class="box-title">Billed To</div>
+                    <div class="customer-name">{{ customer.name }}</div>
+                    {% if customer.phone %}
+                        <div class="box-line"><strong>Phone:</strong> {{ customer.phone }}</div>
+                    {% endif %}
+                    {% if customer.email %}
+                        <div class="box-line"><strong>Email:</strong> {{ customer.email }}</div>
+                    {% endif %}
+                    {% if customer.address %}
+                        <div class="box-line"><strong>Address:</strong> {{ customer.address }}</div>
+                    {% endif %}
+                </div>
             </td>
-            <td class="party-card">
-                <div class="card-heading">Invoice Details</div>
-                <span><strong>Reference:</strong> {{ invoice.invoice_number|default:invoice.pk }}</span><br>
-                <span><strong>Total Qty:</strong> {{ product_count|default:items|length }}</span><br>
-                {% if product_summary %}
-                    <span><strong>Summary:</strong> {{ product_summary }}</span><br>
-                {% endif %}
-                <span><strong>Currency:</strong> INR (Rs.)</span>
+            <td class="info-right-col">
+                <div class="info-box">
+                    <div class="box-title">Invoice Summary</div>
+                    <div class="box-line"><strong>Reference:</strong> {{ invoice.invoice_number|default:invoice.pk }}</div>
+                    <div class="box-line"><strong>Total Qty:</strong> {{ total_qty|default:product_count|default:0 }}</div>
+                    {% if product_summary %}
+                        <div class="box-line"><strong>Items:</strong> {{ product_summary }}</div>
+                    {% endif %}
+                    <div class="box-line"><strong>Currency:</strong> INR (Rs.)</div>
+                </div>
             </td>
         </tr>
     </table>
@@ -239,25 +370,25 @@
     <table class="items-table">
         <thead>
             <tr>
-                <th width="5%">#</th>
-                <th width="34%">Item Description</th>
-                <th width="9%" class="th-center">Qty</th>
-                <th width="14%" class="th-right">Rate</th>
-                <th width="12%" class="th-right">Discount</th>
-                <th width="10%" class="th-right">GST</th>
-                <th width="16%" class="th-right">Amount</th>
+                <th class="text-left" width="5%">#</th>
+                <th class="text-left" width="33%">Item Description</th>
+                <th class="text-center" width="9%">Qty</th>
+                <th class="text-right" width="14%">Rate</th>
+                <th class="text-right" width="12%">Discount</th>
+                <th class="text-right" width="10%">GST</th>
+                <th class="text-right" width="17%">Amount</th>
             </tr>
         </thead>
         <tbody>
             {% for item in items %}
             <tr class="{% cycle '' 'alt-row' %}">
-                <td>{{ forloop.counter }}</td>
-                <td><strong>{{ item.product.name }}</strong></td>
-                <td class="td-center">{{ item.quantity }}</td>
-                <td class="td-right">Rs. {{ item.unit_price|default:item.product.price|floatformat:2 }}</td>
-                <td class="td-right">Rs. {{ item.discount|default:0|floatformat:2 }}</td>
-                <td class="td-right">{{ item.gst_rate|default:0|floatformat:2 }}%</td>
-                <td class="td-right">
+                <td class="text-left">{{ forloop.counter }}</td>
+                <td class="text-left"><strong>{{ item.product.name }}</strong></td>
+                <td class="text-center">{{ item.quantity }}</td>
+                <td class="text-right">Rs. {{ item.unit_price|default:item.product.price|floatformat:2 }}</td>
+                <td class="text-right">Rs. {{ item.discount|default:0|floatformat:2 }}</td>
+                <td class="text-right">{{ item.gst_rate|default:0|floatformat:2 }}%</td>
+                <td class="text-right">
                     <strong>
                         {% if item.line_total is not None %}
                             Rs. {{ item.line_total|floatformat:2 }}
@@ -270,52 +401,52 @@
                 </td>
             </tr>
             {% empty %}
-            <tr>
-                <td colspan="7" class="td-center" style="color: #64748b;">No items recorded for this invoice.</td>
+            <tr class="empty-row">
+                <td colspan="7">No items recorded for this invoice.</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
 
-    <table class="summary-wrap">
+    <table class="bottom-grid">
         <tr>
-            <td class="qr-col">
+            <td class="qr-cell">
                 {% if qr_base64 %}
-                <div class="qr-card">
-                    <img class="qr-img" src="data:image/png;base64,{{ qr_base64 }}" width="104" height="104" alt="Invoice QR Code">
-                    <div class="qr-caption">Scan for Invoice Details</div>
+                <div class="qr-panel">
+                    <img class="qr-image" src="data:image/png;base64,{{ qr_base64 }}" width="98" height="98" alt="Invoice QR Code">
+                    <div class="qr-label">Scan for Invoice Details</div>
                 </div>
                 {% endif %}
             </td>
-            <td class="totals-col">
+            <td class="totals-cell">
                 <table class="totals-table">
                     <tr>
-                        <td class="totals-label">Subtotal</td>
-                        <td class="totals-val">Rs. {{ invoice.subtotal|default:0|floatformat:2 }}</td>
+                        <td class="totals-key">Subtotal</td>
+                        <td class="totals-value">Rs. {{ invoice.subtotal|default:0|floatformat:2 }}</td>
                     </tr>
                     <tr>
-                        <td class="totals-label">Total Discount</td>
-                        <td class="totals-val">- Rs. {{ invoice.discount_amount|default:0|floatformat:2 }}</td>
+                        <td class="totals-key">Total Discount</td>
+                        <td class="totals-value">- Rs. {{ invoice.discount_amount|default:0|floatformat:2 }}</td>
                     </tr>
                     <tr>
-                        <td class="totals-label">GST Amount</td>
-                        <td class="totals-val">Rs. {{ invoice.gst_amount|default:0|floatformat:2 }}</td>
+                        <td class="totals-key">GST Amount</td>
+                        <td class="totals-value">Rs. {{ invoice.gst_amount|default:0|floatformat:2 }}</td>
                     </tr>
-                    <tr class="grand-total-row">
-                        <td class="totals-label">Grand Total</td>
-                        <td class="totals-val">Rs. {{ invoice.total_amount|default:0|floatformat:2 }}</td>
+                    <tr class="grand-row">
+                        <td class="totals-key">Grand Total</td>
+                        <td class="totals-value">Rs. {{ invoice.total_amount|default:0|floatformat:2 }}</td>
                     </tr>
                 </table>
             </td>
         </tr>
     </table>
 
-    <div class="notes-box">
-        <strong>Terms &amp; Note:</strong> Goods once sold are subject to standard distributor billing terms. Please verify quantities and amounts upon receipt.
+    <div class="terms-box">
+        <strong>Terms &amp; Note:</strong> Goods once sold are subject to standard distributor billing terms. Please verify item quantities and billed amounts upon receipt.
     </div>
 
-    <div class="footer">
-        Thank you for your business with Advance Billing System · Computer-generated tax invoice.
+    <div class="footer-note">
+        Thank you for your business with Vyapar Setu &middot; Computer-generated tax invoice.
     </div>
 </body>
 </html>

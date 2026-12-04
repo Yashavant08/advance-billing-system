@@ -59,7 +59,7 @@
                 </div>
                 <div class="col-md-4">
                     <div class="text-uppercase small fw-bold text-muted mb-1">Invoice Summary</div>
-                    <div class="small mb-1"><strong>Total Qty:</strong> {{ product_count|default:items|length }}</div>
+                    <div class="small mb-1"><strong>Total Qty:</strong> {{ total_qty|default:product_count|default:0 }}</div>
                     {% if product_summary %}
                         <div class="small text-muted"><strong>Items:</strong> {{ product_summary }}</div>
                     {% endif %}

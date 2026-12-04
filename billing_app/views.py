@@ -818,25 +818,6 @@ def create_invoice(request):
         'products': products,
     })
 
-from io import BytesIO
-from django.http import HttpResponse
-from django.template.loader import get_template
-from xhtml2pdf import pisa
-
-
-def invoice_pdf_view(request, invoice_id):
-    invoice = ...  # Invoice + items fetch karo
-    template = get_template('billing/invoice_pdf.html')
-    html = template.render({'invoice': invoice})
-
-    result = BytesIO()
-    pdf = pisa.pisaDocument(BytesIO(html.encode("UTF-8")), result)
-
-    if not pdf.err:
-        response = HttpResponse(result.getvalue(), content_type='application/pdf')
-        response['Content-Disposition'] = f'inline; filename="invoice_{invoice.id}.pdf"'
-        return response
-    return HttpResponse("Error generating PDF", status=500)
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 import time
@@ -1093,8 +1074,6 @@ def invoice_detail_view(request, invoice_id):
         'product_summary': payload['product_summary'],
         'qr_base64': payload['qr_base64'],
     })
-
-
 @login_required
 def invoice_pdf(request, invoice_id):
     invoice = get_object_or_404(
@@ -1103,6 +1082,7 @@ def invoice_pdf(request, invoice_id):
         distributor=request.user,
     )
     items_list = list(invoice.items.all())
+    total_qty = sum(item.quantity for item in items_list)
     payload = _build_invoice_qr_payload(invoice, items_list)
 
     template = get_template("billing_app/invoice_pdf.html")
@@ -1111,9 +1091,10 @@ def invoice_pdf(request, invoice_id):
         "items": items_list,
         "distributor": invoice.distributor,
         "customer": invoice.customer,
-        "product_count": payload["product_count"],
-        "product_summary": payload["product_summary"],
-        "qr_base64": payload["qr_base64"],
+        "total_qty": total_qty,
+        "product_count": payload.get("product_count", total_qty),
+        "product_summary": payload.get("product_summary", ""),
+        "qr_base64": payload.get("qr_base64", ""),
     })
 
     pdf_buffer = BytesIO()
@@ -1122,9 +1103,20 @@ def invoice_pdf(request, invoice_id):
     if pisa_status.err:
         return HttpResponse("PDF generate karne mein error aaya.", status=500)
 
+    disposition = "attachment" if request.GET.get("download") == "1" else "inline"
     response = HttpResponse(pdf_buffer.getvalue(), content_type="application/pdf")
-    response["Content-Disposition"] = f'inline; filename="invoice_{invoice.invoice_number or invoice.pk}.pdf"'
+    response["Content-Disposition"] = f'{disposition}; filename="invoice_{invoice.invoice_number or invoice.pk}.pdf"'
     return response
+
+
+@login_required
+def invoice_detail_view(request, invoice_id):
+    context = _build_invoice_context(request, invoice_id)
+    if "total_qty" not in context:
+        items_list = context.get("items", [])
+        context["total_qty"] = sum(getattr(item, "quantity", 0) for item in items_list)
+    return render(request, "billing_app/invoice_detail.html", context)
+
 
 import json
 from django.contrib.auth import get_user_model
@@ -2011,6 +2003,7 @@ def _validate_report_dates(request):
 
     return start_date, end_date, None
 
+import json
 import cv2
 import numpy as np
 from django.contrib.auth.decorators import login_required
@@ -2018,28 +2011,266 @@ from django.http import JsonResponse
 from django.shortcuts import render
 
 
+def parse_invoice_qr_json(raw_text: str):
+    """
+    Parses and normalizes decoded QR JSON payload for invoice rendering.
+    Returns (normalized_dict, error_message).
+    """
+    if not raw_text or not str(raw_text).strip():
+        return None, "QR code data is empty."
+
+    try:
+        payload = json.loads(str(raw_text).strip())
+    except json.JSONDecodeError:
+        return None, "Invalid QR format: decoded content is not valid JSON."
+
+    if not isinstance(payload, dict):
+        return None, "Invalid invoice JSON: expected a JSON object."
+
+    invoice_no = (
+        payload.get("invoice_number")
+        or payload.get("invoice_no")
+        or payload.get("inv_no")
+        or payload.get("bill_number")
+        or payload.get("id")
+    )
+    total_amount = (
+        payload.get("total_amount")
+        or payload.get("grand_total")
+        or payload.get("total")
+    )
+
+    if not invoice_no and total_amount is None:
+        return None, "Incomplete invoice JSON: missing invoice number and total amount."
+
+    customer_raw = payload.get("customer")
+    if isinstance(customer_raw, dict):
+        customer_data = {
+            "name": customer_raw.get("name") or "N/A",
+            "phone": customer_raw.get("phone") or "-",
+            "email": customer_raw.get("email") or "-",
+            "address": customer_raw.get("address") or "-",
+        }
+    else:
+        customer_data = {
+            "name": str(customer_raw) if customer_raw else (payload.get("customer_name") or "N/A"),
+            "phone": payload.get("customer_phone") or "-",
+            "email": payload.get("customer_email") or "-",
+            "address": payload.get("customer_address") or "-",
+        }
+
+    items_raw = payload.get("items")
+    items_list = []
+    if isinstance(items_raw, list):
+        for entry in items_raw:
+            if isinstance(entry, dict):
+                items_list.append({
+                    "name": entry.get("name") or entry.get("product_name") or "Item",
+                    "qty": entry.get("quantity", entry.get("qty", 0)),
+                    "rate": entry.get("unit_price", entry.get("rate", entry.get("price", 0))),
+                    "discount": entry.get("discount", 0),
+                    "gst": entry.get("gst_rate", entry.get("gst", 0)),
+                    "amount": entry.get("line_total", entry.get("total", entry.get("amount", 0))),
+                })
+
+    normalized = {
+        "invoice_number": str(invoice_no) if invoice_no else "N/A",
+        "date": payload.get("date") or payload.get("created_at") or "-",
+        "currency": payload.get("currency") or "INR (Rs.)",
+        "customer": customer_data,
+        "items": items_list,
+        "subtotal": payload.get("subtotal", 0),
+        "discount_amount": payload.get("discount_amount", payload.get("discount", 0)),
+        "gst_amount": payload.get("gst_amount", payload.get("gst", 0)),
+        "total_amount": total_amount if total_amount is not None else 0,
+    }
+    return normalized, None
+
+import json
+import re
+import cv2
+import numpy as np
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
+from django.shortcuts import render
+
+
+def _parse_products_text(products_str: str):
+    """
+    Parses strings like 'Bat (x2), Vollyball (x3)' into item dicts.
+    """
+    items = []
+    if not products_str:
+        return items
+
+    for part in str(products_str).split(","):
+        piece = part.strip()
+        if not piece:
+            continue
+        match = re.match(r"^(.*?)\s*\(\s*x?\s*(\d+)\s*\)$", piece, re.IGNORECASE)
+        if match:
+            name = match.group(1).strip() or "Item"
+            qty = int(match.group(2))
+        else:
+            name = piece
+            qty = 1
+        items.append({
+            "name": name,
+            "qty": qty,
+            "rate": "-",
+            "discount": "-",
+            "gst": "-",
+            "amount": "-",
+        })
+    return items
+
+
+def parse_invoice_qr_data(raw_text: str):
+    """
+    Parses decoded QR data (supports both JSON and 'Key: Value' text format).
+    Returns (normalized_dict, error_message).
+    """
+    if not raw_text or not str(raw_text).strip():
+        return None, "QR code data is empty."
+
+    text = str(raw_text).strip()
+
+    # 1. Try JSON payload first
+    try:
+        payload = json.loads(text)
+        if isinstance(payload, dict):
+            invoice_no = (
+                payload.get("invoice_number")
+                or payload.get("invoice_no")
+                or payload.get("invoice")
+                or payload.get("id")
+            )
+            total_amount = (
+                payload.get("total_amount")
+                or payload.get("grand_total")
+                or payload.get("total_bill")
+                or payload.get("total")
+            )
+            if not invoice_no and total_amount is None:
+                return None, "Incomplete invoice JSON: missing invoice number and total bill."
+
+            customer_raw = payload.get("customer")
+            customer_name = (
+                customer_raw.get("name")
+                if isinstance(customer_raw, dict)
+                else (customer_raw or payload.get("customer_name") or "N/A")
+            )
+
+            items_list = []
+            if isinstance(payload.get("items"), list):
+                for row in payload["items"]:
+                    if isinstance(row, dict):
+                        items_list.append({
+                            "name": row.get("name") or row.get("product_name") or "Item",
+                            "qty": row.get("quantity", row.get("qty", 1)),
+                            "rate": row.get("unit_price", row.get("rate", "-")),
+                            "discount": row.get("discount", "-"),
+                            "gst": row.get("gst_rate", row.get("gst", "-")),
+                            "amount": row.get("line_total", row.get("amount", "-")),
+                        })
+            elif payload.get("products"):
+                items_list = _parse_products_text(payload.get("products"))
+
+            return {
+                "invoice_number": str(invoice_no) if invoice_no else "N/A",
+                "customer_name": str(customer_name),
+                "date": str(payload.get("date") or payload.get("created_at") or "-"),
+                "items_count": payload.get("items_count", sum(i.get("qty", 0) for i in items_list) if items_list else 0),
+                "products_summary": str(payload.get("products") or ", ".join(f"{i['name']} (x{i['qty']})" for i in items_list) or "-"),
+                "items": items_list,
+                "total_bill": str(total_amount if total_amount is not None else "0.00"),
+            }, None
+    except json.JSONDecodeError:
+        pass
+
+    # 2. Parse line-by-line 'Key: Value' text format
+    fields = {}
+    for line in text.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            key_norm = re.sub(r"[^a-z0-9]+", "_", k.strip().lower()).strip("_")
+            if key_norm:
+                fields[key_norm] = v.strip()
+
+    invoice_no = fields.get("invoice") or fields.get("invoice_number") or fields.get("invoice_no")
+    customer_name = fields.get("customer") or fields.get("customer_name")
+    date_val = fields.get("date")
+    items_count = fields.get("items_count") or fields.get("total_qty")
+    products_str = fields.get("products") or fields.get("items") or ""
+    total_bill = fields.get("total_bill") or fields.get("total_amount") or fields.get("grand_total") or fields.get("total")
+
+    if not invoice_no and not customer_name and not total_bill:
+        return None, "Invalid QR format: invoice details could not be recognized."
+
+    items_list = _parse_products_text(products_str)
+    if not items_count:
+        items_count = sum(item["qty"] for item in items_list) if items_list else 0
+
+    return {
+        "invoice_number": invoice_no or "N/A",
+        "customer_name": customer_name or "N/A",
+        "date": date_val or "-",
+        "items_count": items_count,
+        "products_summary": products_str or "-",
+        "items": items_list,
+        "total_bill": total_bill or "0.00",
+    }, None
+
+
 @login_required(login_url='login')
 def decode_qr_view(request):
     if request.method == 'POST':
         uploaded_file = request.FILES.get('qr_image')
         if not uploaded_file:
-            return JsonResponse({'success': False, 'error': 'Please upload a QR code image.'}, status=400)
+            return JsonResponse(
+                {'success': False, 'toast_type': 'error', 'error': 'Please upload a QR code image.'},
+                status=400,
+            )
+
+        if getattr(uploaded_file, 'size', 0) == 0:
+            return JsonResponse(
+                {'success': False, 'toast_type': 'error', 'error': 'Uploaded QR image file is empty.'},
+                status=400,
+            )
 
         file_bytes = np.frombuffer(uploaded_file.read(), np.uint8)
         img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
         if img is None:
-            return JsonResponse({'success': False, 'error': 'Invalid or corrupted image file.'}, status=400)
+            return JsonResponse(
+                {'success': False, 'toast_type': 'error', 'error': 'Invalid or corrupted image file.'},
+                status=400,
+            )
 
         detector = cv2.QRCodeDetector()
         data, _, _ = detector.detectAndDecode(img)
 
         if not data:
-            return JsonResponse({'success': False, 'error': 'No QR code detected in the image.'}, status=400)
+            return JsonResponse(
+                {'success': False, 'toast_type': 'error', 'error': 'No QR code detected in the image.'},
+                status=400,
+            )
 
-        return JsonResponse({'success': True, 'qr_data': data})
+        parsed_invoice, parse_error = parse_invoice_qr_data(data)
+        if parse_error:
+            return JsonResponse(
+                {'success': False, 'toast_type': 'error', 'error': parse_error, 'qr_data': data},
+                status=400,
+            )
+
+        return JsonResponse({
+            'success': True,
+            'toast_type': 'success',
+            'message': f"Invoice {parsed_invoice['invoice_number']} decoded and rendered successfully.",
+            'qr_data': data,
+            'invoice': parsed_invoice,
+        })
 
     return render(request, 'billing_app/qr_decoder.html')
-
 import time
 
 
@@ -2136,7 +2367,6 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 
-
 @login_required(login_url='login')
 @require_http_methods(['GET', 'POST'])
 def qr_decode_endpoint(request):
@@ -2146,13 +2376,396 @@ def qr_decode_endpoint(request):
 
         if error:
             if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'error': error}, status=400)
+                return JsonResponse({'success': False, 'toast_type': 'error', 'error': error}, status=400)
             messages.error(request, error)
             return render(request, 'billing_app/qr_decoder.html')
 
-        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-            return JsonResponse({'success': True, 'qr_data': qr_data})
+        parsed_invoice, parse_error = parse_invoice_qr_data(qr_data)
+        if parse_error:
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse(
+                    {
+                        'success': False,
+                        'toast_type': 'error',
+                        'error': parse_error,
+                        'qr_data': qr_data,
+                    },
+                    status=400,
+                )
+            messages.error(request, parse_error)
+            return render(request, 'billing_app/qr_decoder.html', {'qr_data': qr_data})
 
-        return render(request, 'billing_app/qr_decoder.html', {'qr_data': qr_data})
+        success_msg = f"Invoice {parsed_invoice['invoice_number']} decoded and rendered successfully."
+
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({
+                'success': True,
+                'toast_type': 'success',
+                'message': success_msg,
+                'qr_data': qr_data,
+                'invoice': parsed_invoice,
+            })
+
+        messages.success(request, success_msg)
+        return render(
+            request,
+            'billing_app/qr_decoder.html',
+            {
+                'qr_data': qr_data,
+                'invoice': parsed_invoice,
+            },
+        )
 
     return render(request, 'billing_app/qr_decoder.html')
+
+
+from io import BytesIO
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, render
+from django.template.loader import get_template
+from xhtml2pdf import pisa
+
+from .models import Invoice
+
+
+def _build_invoice_context(request, invoice_id):
+    invoice = get_object_or_404(
+        Invoice.objects.select_related('customer', 'distributor').prefetch_related('items__product'),
+        pk=invoice_id,
+        distributor=request.user,
+    )
+    items = list(invoice.items.all())
+    total_qty = sum(item.quantity for item in items)
+
+    return {
+        'invoice': invoice,
+        'customer': invoice.customer,
+        'distributor': invoice.distributor,
+        'items': items,
+        'total_qty': total_qty,
+        'product_count': total_qty,
+    }
+
+
+
+@login_required
+def invoice_pdf_view(request, invoice_id):
+    context = _build_invoice_context(request, invoice_id)
+    template = get_template('billing/invoice_pdf.html')
+    html = template.render(context)
+
+    result = BytesIO()
+    pdf = pisa.pisaDocument(BytesIO(html.encode('UTF-8')), result)
+
+    if not pdf.err:
+        disposition = 'attachment' if request.GET.get('download') == '1' else 'inline'
+        response = HttpResponse(result.getvalue(), content_type='application/pdf')
+        response['Content-Disposition'] = f'{disposition}; filename="invoice_{context["invoice"].id}.pdf"'
+        return response
+
+    return HttpResponse("Error generating PDF", status=500)
+
+import base64
+from pathlib import Path
+from django.conf import settings
+
+
+import base64
+from pathlib import Path
+from urllib.request import Request, urlopen
+from django.conf import settings
+
+VYAPAR_SETU_LOGO_URL = (
+    "https://lookaside.fbsbx.com/lookaside/crawler/instagram/vyapar_setu_/profile_pic.jpg"
+)
+
+
+def _get_logo_base64():
+    # 1. Try fetching directly from the provided URL
+    try:
+        req = Request(
+            VYAPAR_SETU_LOGO_URL,
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        with urlopen(req, timeout=5) as resp:
+            data = resp.read()
+            if data:
+                return base64.b64encode(data).decode("utf-8")
+    except Exception:
+        pass
+
+    # 2. Fallback to local file if saved in static/images
+    local_path = (
+        Path(settings.BASE_DIR)
+        / "billing_app"
+        / "static"
+        / "billing_app"
+        / "images"
+        / "vyapar_setu_logo.jpg"
+    )
+    if local_path.exists():
+        return base64.b64encode(local_path.read_bytes()).decode("utf-8")
+
+    return ""
+
+import json
+from django.contrib import messages
+from django.shortcuts import render
+
+
+def parse_qr_payload(raw_text: str):
+    """
+    Safely parses decoded QR text.
+    Supports JSON payloads first, and falls back to plain text / key=value lines.
+    """
+    if not raw_text or not raw_text.strip():
+        return None, "QR code data is empty."
+
+    cleaned = raw_text.strip()
+
+    # 1. Try JSON format
+    try:
+        data = json.loads(cleaned)
+        if isinstance(data, dict):
+            return data, None
+        return {"raw_value": data}, None
+    except json.JSONDecodeError:
+        pass
+
+    # 2. Fallback: parse simple "key: value" or "key=value" lines if present
+    parsed = {}
+    for line in cleaned.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            parsed[k.strip().lower().replace(" ", "_")] = v.strip()
+        elif "=" in line:
+            k, v = line.split("=", 1)
+            parsed[k.strip().lower().replace(" ", "_")] = v.strip()
+
+    if parsed:
+        return parsed, None
+
+    # 3. Plain text fallback
+    return {"raw_text": cleaned}, None
+
+
+def decode_qr_image_bytes(file_obj):
+    """
+    Placeholder for your QR decoder (e.g. pyzbar / OpenCV).
+    Returns (decoded_str, error_msg).
+    """
+    if not file_obj:
+        return None, "Please upload a QR code image."
+
+    if getattr(file_obj, "size", 0) == 0:
+        return None, "Uploaded file is empty. Please choose a valid image."
+
+    # Example using OpenCV + WeChatQRCode / QRCodeDetector if installed:
+    # import cv2, numpy as np
+    # arr = np.frombuffer(file_obj.read(), np.uint8)
+    # img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    # if img is None:
+    #     return None, "Invalid or corrupted image file."
+    # detector = cv2.QRCodeDetector()
+    # data, _, _ = detector.detectAndDecode(img)
+    # if not data:
+    #     return None, "No readable QR code found in the uploaded image."
+    # return data, None
+
+    return None, "QR decoder not connected yet."
+
+
+def scan_qr_view(request):
+    parsed_invoice = None
+    raw_decoded = ""
+
+    if request.method == "POST":
+        uploaded_qr = request.FILES.get("qr_image")
+        decoded_text, decode_err = decode_qr_image_bytes(uploaded_qr)
+
+        if decode_err:
+            messages.error(request, decode_err)
+        else:
+            raw_decoded = decoded_text
+            parsed_data, parse_err = parse_qr_payload(decoded_text)
+            if parse_err:
+                messages.error(request, parse_err)
+            else:
+                parsed_invoice = parsed_data
+                messages.success(request, "QR code scanned and invoice details loaded successfully.")
+
+    return render(
+        request,
+        "billing_app/scan_qr.html",
+        {
+            "parsed_invoice": parsed_invoice,
+            "raw_decoded": raw_decoded,
+        },
+    )
+
+import json
+from django.contrib import messages
+from django.shortcuts import render
+
+
+def parse_invoice_qr_json(raw_text: str):
+    """
+    Parses and validates decoded QR JSON string.
+    Returns (normalized_invoice_dict, error_message).
+    """
+    if not raw_text or not raw_text.strip():
+        return None, "QR code data is empty."
+
+    try:
+        data = json.loads(raw_text.strip())
+    except json.JSONDecodeError:
+        return None, "Invalid QR format: decoded content is not valid JSON."
+
+    if not isinstance(data, dict):
+        return None, "Invalid invoice QR payload: expected a JSON object."
+
+    # Normalize common key variations safely
+    invoice_no = (
+        data.get("invoice_number")
+        or data.get("invoice_no")
+        or data.get("inv_no")
+        or data.get("id")
+    )
+    total_amount = (
+        data.get("total_amount")
+        or data.get("grand_total")
+        or data.get("total")
+    )
+
+    if not invoice_no and total_amount is None:
+        return None, "QR JSON is missing core invoice details (invoice number / total amount)."
+
+    customer_raw = data.get("customer")
+    if isinstance(customer_raw, dict):
+        customer_info = {
+            "name": customer_raw.get("name") or "N/A",
+            "phone": customer_raw.get("phone") or "-",
+            "email": customer_raw.get("email") or "-",
+            "address": customer_raw.get("address") or "-",
+        }
+    else:
+        customer_info = {
+            "name": str(customer_raw) if customer_raw else (data.get("customer_name") or "N/A"),
+            "phone": data.get("customer_phone") or "-",
+            "email": data.get("customer_email") or "-",
+            "address": data.get("customer_address") or "-",
+        }
+
+    items_raw = data.get("items")
+    items_list = []
+    if isinstance(items_raw, list):
+        for row in items_raw:
+            if isinstance(row, dict):
+                qty = row.get("quantity", row.get("qty", 0))
+                rate = row.get("unit_price", row.get("rate", row.get("price", 0)))
+                amount = row.get("line_total", row.get("total", row.get("amount", 0)))
+                items_list.append({
+                    "name": row.get("name") or row.get("product_name") or "Item",
+                    "qty": qty,
+                    "rate": rate,
+                    "discount": row.get("discount", 0),
+                    "gst": row.get("gst_rate", row.get("gst", 0)),
+                    "amount": amount,
+                })
+
+    normalized = {
+        "invoice_number": str(invoice_no) if invoice_no else "N/A",
+        "date": data.get("date") or data.get("created_at") or "-",
+        "currency": data.get("currency") or "INR (Rs.)",
+        "customer": customer_info,
+        "items": items_list,
+        "subtotal": data.get("subtotal", 0),
+        "discount_amount": data.get("discount_amount", data.get("discount", 0)),
+        "gst_amount": data.get("gst_amount", data.get("gst", 0)),
+        "total_amount": total_amount if total_amount is not None else 0,
+    }
+    return normalized, None
+
+
+def scan_qr_view(request):
+    invoice_data = None
+    raw_json_preview = ""
+
+    if request.method == "POST":
+        uploaded_file = request.FILES.get("qr_image")
+        decoded_text, decode_error = decode_qr_image(uploaded_file)  # aapka existing decoder function
+
+        if decode_error:
+            messages.error(request, decode_error)
+        else:
+            raw_json_preview = decoded_text
+            parsed, parse_error = parse_invoice_qr_json(decoded_text)
+            if parse_error:
+                messages.error(request, parse_error)
+            else:
+                invoice_data = parsed
+                messages.success(
+                    request,
+                    f"Invoice #{invoice_data['invoice_number']} decoded and loaded successfully."
+                )
+
+    return render(
+        request,
+        "billing_app/scan_qr.html",
+        {
+            "invoice_data": invoice_data,
+            "raw_json_preview": raw_json_preview,
+        },
+    )
+
+import json
+import re
+
+def _extract_numeric_amount(val):
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    cleaned = re.sub(r"[^0-9.]", "", str(val))
+    if not cleaned:
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def _parse_products_text(products_str: str, total_bill_raw=None):
+    items = []
+    if not products_str:
+        return items
+
+    for part in str(products_str).split(","):
+        piece = part.strip()
+        if not piece:
+            continue
+        match = re.match(r"^(.*?)\s*\(\s*x?\s*(\d+)\s*\)$", piece, re.IGNORECASE)
+        if match:
+            name = match.group(1).strip() or "Item"
+            qty = int(match.group(2))
+        else:
+            name = piece
+            qty = 1
+        items.append({
+            "name": name,
+            "qty": qty,
+            "rate": "-",
+            "discount": "-",
+            "gst": "-",
+            "amount": "-",
+        })
+
+    total_num = _extract_numeric_amount(total_bill_raw)
+    if len(items) == 1 and total_num is not None and items[0]["qty"] > 0:
+        qty = items[0]["qty"]
+        unit_rate = round(total_num / qty, 2)
+        items[0]["rate"] = f"{unit_rate:.2f}"
+        items[0]["amount"] = f"{total_num:.2f}"
+
+    return items

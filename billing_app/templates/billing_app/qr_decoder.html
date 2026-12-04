@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Invoice Decoder | Vyapar Setu</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+            body {
+                background-color: #ffffff !important;
+                padding-top: 0 !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-light py-4">
+<div class="container" style="max-width: 880px;">
+
+    <!-- Top Navigation Bar -->
+    <div class="d-flex justify-content-between align-items-center mb-3 no-print">
+        <span class="fw-bold text-secondary small text-uppercase">Vyapar Setu &middot; QR Decoder</span>
+        <a href="{% url 'dashboard' %}" class="btn btn-sm btn-outline-secondary">Back to Dashboard</a>
+    </div>
+
+    <!-- Alert Banner Container -->
+    <div id="alertBox" class="d-none alert alert-dismissible fade show shadow-sm mb-3 no-print" role="alert">
+        <span id="alertMessage"></span>
+        <button type="button" class="btn-close" aria-label="Close" onclick="hideAlert()"></button>
+    </div>
+
+    <!-- Upload Card -->
+    <div class="card border-0 shadow-sm rounded-3 mb-4 no-print">
+        <div class="card-body p-4">
+            <h4 class="fw-bold mb-1">Decode Invoice QR</h4>
+            <p class="text-muted small mb-3">Upload a QR code image containing invoice details.</p>
+
+            <form id="qrDecodeForm" method="post" enctype="multipart/form-data" class="row g-2 align-items-center">
+                {% csrf_token %}
+                <div class="col-sm-9">
+                    <input id="qrImageInput" type="file" name="qr_image" accept="image/*" class="form-control">
+                </div>
+                <div class="col-sm-3 d-grid">
+                    <button id="decodeBtn" type="submit" class="btn btn-primary fw-semibold">Decode &amp; Render</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Rendered Invoice Details -->
+    <div id="invoiceResultCard" class="card border-0 shadow-sm rounded-3 d-none">
+        <div class="card-body p-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-start border-bottom pb-3 mb-3">
+                <div>
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle mb-1">Decoded QR Invoice</span>
+                    <h5 id="invNumber" class="fw-bold mb-0">Invoice #N/A</h5>
+                </div>
+                <div class="text-sm-end small text-muted">
+                    <div><strong>Date:</strong> <span id="invDate">-</span></div>
+                    <div><strong id="invMetaBadge">Items Count: 0</strong></div>
+                    <div class="d-flex justify-content-sm-end gap-2 mt-2 no-print">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.print()">Print</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearDecodedResult()">Clear</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <div class="col-md-6">
+                    <div class="p-3 bg-light rounded-3 border h-100">
+                        <div class="small text-uppercase fw-bold text-muted mb-1">Customer &amp; Summary</div>
+                        <div id="custName" class="fw-semibold">N/A</div>
+                        <div class="small text-muted">Products: <span id="custProducts">-</span></div>
+                        <div class="small text-muted">Invoice ID: <span id="custInvoiceId">-</span></div>
+                        <div class="small text-muted">Date: <span id="custDate">-</span></div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="p-3 bg-light rounded-3 border h-100">
+                        <div class="small text-uppercase fw-bold text-muted mb-1">Bill Summary</div>
+                        <div class="small">Items Count: <strong id="invItemsCount">0</strong></div>
+                        <div class="small">Products: <strong id="invProductsInline">-</strong></div>
+                        <div class="fs-6 mt-2 text-primary fw-bold">Total Bill: <span id="invTotal">0.00</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="itemsWrapper" class="table-responsive d-none">
+                <table class="table table-bordered table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>#</th>
+                            <th>Product</th>
+                            <th class="text-center">Qty</th>
+                            <th class="text-end">Rate</th>
+                            <th class="text-end">Discount</th>
+                            <th class="text-end">GST %</th>
+                            <th class="text-end">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody id="itemsTableBody"></tbody>
+                </table>
+            </div>
+            <p id="noItemsText" class="text-muted small mb-0 d-none">No line items found in QR data.</p>
+        </div>
+    </div>
+
+</div>
+
+<!-- Floating Bootstrap Toast -->
+<div class="toast-container position-fixed bottom-0 end-0 p-3 no-print" style="z-index: 1080;">
+    <div id="qrToast" class="toast align-items-center text-white bg-primary border-0 shadow" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="d-flex">
+            <div id="qrToastBody" class="toast-body"></div>
+            <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+const form = document.getElementById("qrDecodeForm");
+const fileInput = document.getElementById("qrImageInput");
+const decodeBtn = document.getElementById("decodeBtn");
+const alertBox = document.getElementById("alertBox");
+const alertMessage = document.getElementById("alertMessage");
+const resultCard = document.getElementById("invoiceResultCard");
+const toastEl = document.getElementById("qrToast");
+const toastBody = document.getElementById("qrToastBody");
+const bsToast = new bootstrap.Toast(toastEl, { delay: 4000 });
+
+function hideAlert() {
+    alertBox.classList.add("d-none");
+}
+
+function clearDecodedResult() {
+    resultCard.classList.add("d-none");
+    hideAlert();
+    fileInput.value = "";
+}
+
+function showFeedback(type, text) {
+    const isError = type === "error";
+    alertBox.className = `alert alert-${isError ? "danger" : "success"} alert-dismissible fade show shadow-sm mb-3 no-print`;
+    alertMessage.textContent = text;
+    alertBox.classList.remove("d-none");
+
+    toastEl.className = `toast align-items-center text-white bg-${isError ? "danger" : "success"} border-0 shadow`;
+    toastBody.textContent = text;
+    bsToast.show();
+}
+
+function parseNumberSafe(val) {
+    if (val === null || val === undefined || val === "-") return null;
+    if (typeof val === "number") return Number.isFinite(val) ? val : null;
+    const match = String(val).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
+    if (!match) return null;
+    const num = parseFloat(match[1]);
+    return Number.isNaN(num) ? null : num;
+}
+
+function renderInvoice(inv) {
+    const invoiceNo = inv.invoice_number || "N/A";
+    const dateVal = inv.date || "-";
+    const itemsCount = inv.items_count ?? 0;
+    const productsSummary = inv.products_summary || "-";
+    const totalBill = inv.total_bill || "0.00";
+    const totalBillNum = parseNumberSafe(totalBill);
+
+    document.getElementById("invNumber").textContent = `Invoice: ${invoiceNo}`;
+    document.getElementById("invDate").textContent = dateVal;
+    document.getElementById("invMetaBadge").textContent = `Items Count: ${itemsCount}`;
+
+    document.getElementById("custName").textContent = inv.customer_name || "N/A";
+    document.getElementById("custProducts").textContent = productsSummary;
+    document.getElementById("custInvoiceId").textContent = invoiceNo;
+    document.getElementById("custDate").textContent = dateVal;
+
+    document.getElementById("invItemsCount").textContent = itemsCount;
+    document.getElementById("invProductsInline").textContent = productsSummary;
+    document.getElementById("invTotal").textContent = totalBill;
+
+    const tbody = document.getElementById("itemsTableBody");
+    const itemsWrapper = document.getElementById("itemsWrapper");
+    const noItemsText = document.getElementById("noItemsText");
+    tbody.innerHTML = "";
+
+    const items = Array.isArray(inv.items) ? inv.items : [];
+    if (items.length > 0) {
+        items.forEach((item, idx) => {
+            const qtyNum = parseNumberSafe(item.qty) ?? 0;
+            let rateNum = parseNumberSafe(item.rate);
+            let amountNum = parseNumberSafe(item.amount);
+
+            if (items.length === 1 && totalBillNum !== null && qtyNum > 0) {
+                if (amountNum === null) {
+                    amountNum = totalBillNum;
+                }
+                if (rateNum === null) {
+                    rateNum = amountNum / qtyNum;
+                }
+            }
+
+            const rateDisplay = rateNum !== null ? rateNum.toFixed(2) : "-";
+            const amountDisplay = amountNum !== null ? amountNum.toFixed(2) : "-";
+
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td>${idx + 1}</td>
+                <td>${item.name || "Item"}</td>
+                <td class="text-center">${item.qty ?? 0}</td>
+                <td class="text-end">${rateDisplay}</td>
+                <td class="text-end">${item.discount ?? "-"}</td>
+                <td class="text-end">${item.gst ?? "-"}</td>
+                <td class="text-end fw-semibold">${amountDisplay}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+        itemsWrapper.classList.remove("d-none");
+        noItemsText.classList.add("d-none");
+    } else {
+        itemsWrapper.classList.add("d-none");
+        noItemsText.classList.remove("d-none");
+    }
+
+    resultCard.classList.remove("d-none");
+}
+
+form.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    hideAlert();
+
+    if (!fileInput.files || fileInput.files.length === 0) {
+        resultCard.classList.add("d-none");
+        showFeedback("error", "Please select a QR code image before submitting.");
+        return;
+    }
+
+    const formData = new FormData(form);
+    decodeBtn.disabled = true;
+    decodeBtn.textContent = "Decoding...";
+
+    try {
+        const response = await fetch(window.location.href, {
+            method: "POST",
+            body: formData,
+            headers: { "X-Requested-With": "XMLHttpRequest" }
+        });
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            resultCard.classList.add("d-none");
+            showFeedback("error", data.error || "Failed to decode QR code.");
+            return;
+        }
+
+        renderInvoice(data.invoice);
+        showFeedback("success", data.message || "QR decoded and invoice rendered.");
+    } catch (err) {
+        resultCard.classList.add("d-none");
+        showFeedback("error", "Network or server error occurred while decoding QR.");
+    } finally {
+        decodeBtn.disabled = false;
+        decodeBtn.textContent = "Decode & Render";
+    }
+});
+</script>
+</body>
+</html>
